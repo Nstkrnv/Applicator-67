@@ -34,3 +34,40 @@ venv/
 .idea/
 .DS_Store
 Thumbs.db
+
+# --- Agent / assistant instructions (local only) ---
+CLAUDE.md
+.claude/settings.local.json
+
+# --- JetBrains module files (.idea/ is covered above) ---
+*.iml
+.idea_modules/
+
+# --- Python build / coverage artefacts ---
+build/
+dist/
+*.egg-info/
+.eggs/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+
+# --- Node extras ---
+.npm/
+.pnpm-debug.log*
+*.local
+
+# --- Editors ---
+*.swp
+*.swo
+*~
+.vs/
+*.sublime-workspace
+
+# --- Logs / OS extras ---
+*.log
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
