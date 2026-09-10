@@ -1,0 +1,36 @@
+# --- Node / extension ---
+node_modules/
+extension/dist/
+*.tsbuildinfo
+npm-debug.log*
+yarn-error.log*
+
+# --- Python / backend ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# --- Secrets and personal data ---
+# /config/ holds the filled-in copies and never leaves this machine.
+/config/
+.env
+.env.*
+!.env.example
+*credentials*.json
+*service-account*.json
+
+# config-templates/ is the committed skeleton of /config/ -- same files, values
+# blanked. Re-included after the rules above, which would otherwise catch its
+# .env and its *service-account*.json.
+!config-templates/
+!config-templates/**
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

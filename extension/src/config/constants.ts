@@ -1,0 +1,21 @@
+/** Id of the host element the content script appends to the page. */
+export const CONTENT_ROOT_ID = 'job-application-assistant-root';
+
+/** Prefix for every log line the extension writes, to keep page consoles readable. */
+export const LOG_PREFIX = '[job-application-assistant]';
+
+/**
+ * Where the FastAPI backend listens. Only the service worker calls it -- a
+ * content script's fetch carries the host page's origin, so it would be at the
+ * mercy of that page's CSP and of CORS. Keep this in step with
+ * `host_permissions` in manifest.json.
+ */
+export const BACKEND_BASE_URL = 'http://127.0.0.1:8000';
+
+export const COVER_LETTER_ENDPOINT = `${BACKEND_BASE_URL}/cover-letter`;
+
+/**
+ * Comfortably longer than the backend's own OpenAI timeout, so a slow model
+ * surfaces as the backend's error rather than as a bare client abort.
+ */
+export const BACKEND_TIMEOUT_MS = 90_000;

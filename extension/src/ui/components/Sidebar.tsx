@@ -1,0 +1,123 @@
+import type { Vacancy } from '../../models/Vacancy';
+import CoverLetterEditor from './CoverLetterEditor';
+import CoverLetterView from './CoverLetterView';
+import GenerateCoverLetterButton from './GenerateCoverLetterButton';
+import HideInfoButton from './HideInfoButton';
+import LogApplicationButton from './LogApplicationButton';
+import ShowInfoButton from './ShowInfoButton';
+import VacancyEditor from './VacancyEditor';
+import VacancyInfo from './VacancyInfo';
+
+/**
+ * A one-line message under the actions. `tone` only affects colour: a failed
+ * backend call reads as an aside when it is set in the same muted grey as
+ * "Vacancy details updated."
+ */
+export interface PanelStatus {
+  text: string;
+  tone: 'info' | 'error';
+}
+
+interface SidebarProps {
+  vacancy: Vacancy | null;
+  isVacancyVisible: boolean;
+  isEditingVacancy: boolean;
+  status: PanelStatus | null;
+  coverLetter: string | null;
+  isGeneratingCoverLetter: boolean;
+  isEditingCoverLetter: boolean;
+  onClose: () => void;
+  onGenerateCoverLetter: () => void;
+  onLogApplication: () => void;
+  onShowInfo: () => void;
+  onHideInfo: () => void;
+  onEditVacancy: () => void;
+  onSaveVacancy: (vacancy: Vacancy) => void;
+  onCancelVacancyEdit: () => void;
+  onEditCoverLetter: () => void;
+  onSaveCoverLetter: (coverLetter: string) => void;
+  onCancelCoverLetterEdit: () => void;
+}
+
+export default function Sidebar({
+  vacancy,
+  isVacancyVisible,
+  isEditingVacancy,
+  status,
+  coverLetter,
+  isGeneratingCoverLetter,
+  isEditingCoverLetter,
+  onClose,
+  onGenerateCoverLetter,
+  onLogApplication,
+  onShowInfo,
+  onHideInfo,
+  onEditVacancy,
+  onSaveVacancy,
+  onCancelVacancyEdit,
+  onEditCoverLetter,
+  onSaveCoverLetter,
+  onCancelCoverLetterEdit,
+}: SidebarProps) {
+  const showsVacancy = isVacancyVisible && vacancy !== null;
+
+  return (
+    <aside className="jaa-panel" aria-label="Job Application Assistant">
+      <header className="jaa-panel__header">
+        <h1 className="jaa-panel__title">Job Application Assistant</h1>
+        <button
+          type="button"
+          className="jaa-panel__close"
+          onClick={onClose}
+          aria-label="Close panel"
+        >
+          &times;
+        </button>
+      </header>
+
+      <div className="jaa-panel__actions">
+        <GenerateCoverLetterButton
+          onClick={onGenerateCoverLetter}
+          isLoading={isGeneratingCoverLetter}
+        />
+        <LogApplicationButton onClick={onLogApplication} />
+
+        <div className="jaa-actions-row">
+          <ShowInfoButton onClick={onShowInfo} />
+          <HideInfoButton onClick={onHideInfo} disabled={!isVacancyVisible} />
+        </div>
+      </div>
+
+      {status !== null && (
+        <p
+          className={`jaa-panel__status jaa-panel__status--${status.tone}`}
+          role={status.tone === 'error' ? 'alert' : 'status'}
+        >
+          {status.text}
+        </p>
+      )}
+
+      {coverLetter !== null &&
+        (isEditingCoverLetter ? (
+          <CoverLetterEditor
+            coverLetter={coverLetter}
+            onSave={onSaveCoverLetter}
+            onCancel={onCancelCoverLetterEdit}
+          />
+        ) : (
+          <CoverLetterView coverLetter={coverLetter} onEdit={onEditCoverLetter} />
+        ))}
+
+      {showsVacancy &&
+        (isEditingVacancy ? (
+          <VacancyEditor
+            vacancy={vacancy}
+            onSave={onSaveVacancy}
+            onCancel={onCancelVacancyEdit}
+          />
+        ) : (
+          <VacancyInfo vacancy={vacancy} onEdit={onEditVacancy} />
+        ))}
+    </aside>
+  );
+}

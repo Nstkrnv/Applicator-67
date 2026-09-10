@@ -1,0 +1,51 @@
+{
+  "personal": {
+    "name": "",
+    "title": "",
+    "location": "",
+    "email": "",
+    "phone": "",
+    "linkedin": ""
+  },
+  "summary": {
+    "yearsOfExperience": "",
+    "primaryRole": "",
+    "description": ""
+  },
+  "experience": [
+    {
+      "company": "",
+      "domain": "",
+      "roles": [
+        {
+          "title": "",
+          "startDate": "",
+          "endDate": null,
+          "current": false,
+          "highlights": []
+        }
+      ]
+    }
+  ],
+  "skills": {
+    "languages": [],
+    "backend": [],
+    "frontend": [],
+    "databases": [],
+    "cloud": [],
+    "devops": [],
+    "messagingAndTesting": [],
+    "ai": [],
+    "other": []
+  },
+  "domains": [],
+  "strengths": [],
+  "languages": [],
+  "education": [
+    {
+      "institution": "",
+      "degree": "",
+      "field": ""
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+"""Backend settings.
+
+The uppercase fields below are the keys of ``config/.env``, spelled exactly as
+they appear there -- that file is the only place a config file is named or a
+credential is written, and this module is the only place either is read.
+Lowercase fields are internal and have no key in ``.env``.
+
+None of the uppercase fields carries a default file name. Repeating one here
+would mean a rename in ``config/.env`` silently kept working against the old
+file, and the duplicate would have to be kept in step by hand.
+"""
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+#: Where the filled-in config lives. ``config-templates/`` is its committed
+#: skeleton, and ``config/`` itself is git-ignored.
+CONFIG_DIR = REPO_ROOT / "config"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=CONFIG_DIR / ".env",
+        env_file_encoding="utf-8",
+        # Match config/.env letter for letter, so the field names below can be
+        # read as the keys they are.
+        case_sensitive=True,
+        extra="ignore",
+    )
+
+    # --- Credentials ---
+    LLM_API_KEY: str = ""
+    LLM_MODEL: str = ""
+
+    # --- File names, resolved against config/ by config_files.path_for(). ---
+    CANDIDATE_PROFILE: str = ""
+    COVER_LETTER_PROMPT: str = ""
+    PARSER_PROMPT: str = ""
+    REQUIRED_PARSER_FIELDS: str = ""
+    LOG_FIELDS: str = ""
+    GOOGLE_CREDENTIALS_PATH: str = ""
+    GOOGLE_SHEETS_CONFIG: str = ""
+
+    # --- Tuning. Absent from config-templates/.env; add a key to override. ---
+    LLM_TIMEOUT_SECONDS: float = 60.0
+    LLM_TEMPERATURE: float = 0.7
+    LLM_MAX_TOKENS: int = 600
+
+    config_dir: Path = CONFIG_DIR
+
+    # The extension's content script runs on arbitrary vacancy sites, so its
+    # requests carry the page's origin rather than one we can enumerate.
+    cors_allow_origins: list[str] = ["*"]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
