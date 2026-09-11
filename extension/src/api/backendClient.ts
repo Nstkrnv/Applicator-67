@@ -7,8 +7,14 @@
  * the extension's own `host_permissions` instead.
  */
 
-import { BACKEND_BASE_URL, BACKEND_TIMEOUT_MS, COVER_LETTER_ENDPOINT } from '../config/constants';
-import type { Vacancy } from '../models/Vacancy';
+import {
+  BACKEND_BASE_URL,
+  BACKEND_TIMEOUT_MS,
+  COVER_LETTER_ENDPOINT,
+  PARSER_ENDPOINT,
+} from '../config/constants';
+import { VACANCY_TEXT_FIELDS, type Vacancy, type VacancyTextField } from '../models/Vacancy';
+import type { ResolveMissingFieldsMessage } from '../models/messages';
 
 /** A failure the panel can show verbatim: every message here is user-facing. */
 export class BackendError extends Error {
@@ -39,6 +45,58 @@ export async function requestCoverLetter(vacancy: Vacancy): Promise<string> {
   }
 
   return coverLetter;
+}
+
+/**
+ * POST the page and the unresolved field names to `/parser`.
+ *
+ * Returns only fields the backend actually answered about, already narrowed to
+ * the ones that were asked for. A field the model could not support from the
+ * page comes back null and is dropped here, so the caller never has to tell
+ * "unknown" from "not requested".
+ *
+ * @throws {BackendError} if the backend is unreachable or answers with an error.
+ */
+export async function requestMissingFields(
+  request: Omit<ResolveMissingFieldsMessage, 'type'>,
+): Promise<Partial<Vacancy>> {
+  const response = await postJson(PARSER_ENDPOINT, {
+    url: request.url,
+    pageText: request.pageText,
+    parsedVacancy: request.parsedVacancy,
+    missingFields: request.missingFields,
+  });
+
+  if (!response.ok) {
+    throw new BackendError(await describeFailure(response));
+  }
+
+  const body: unknown = await readJson(response);
+  if (typeof body !== 'object' || body === null) {
+    throw new BackendError('The backend returned a parser result that was not an object.');
+  }
+
+  const answered = body as Record<string, unknown>;
+  const resolved: Partial<Vacancy> = {};
+
+  // Driven by what was asked, not by what came back: an unexpected key in the
+  // response cannot reach the vacancy, and `url` is not in the loop at all.
+  for (const field of request.missingFields) {
+    if (!isTextField(field)) {
+      continue;
+    }
+
+    const value = answered[field];
+    if (typeof value === 'string' && value.trim() !== '') {
+      resolved[field] = value.trim();
+    }
+  }
+
+  return resolved;
+}
+
+function isTextField(field: string): field is VacancyTextField {
+  return (VACANCY_TEXT_FIELDS as readonly string[]).includes(field);
 }
 
 async function postJson(url: string, payload: unknown): Promise<Response> {

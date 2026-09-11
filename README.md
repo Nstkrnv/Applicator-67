@@ -48,6 +48,8 @@ applicator/
 | 3.1 | Backend `POST /cover-letter` | Done |
 | 3.2 | **Generate cover letter** wired to the backend | Done |
 | 3.3 | Editing the generated cover letter | Done |
+| 3.4 | **Copy** and **PDF** for the cover letter | Done |
+| 3.5 | LLM fallback for fields the parsers miss | Done |
 
 ## Extension: build and load
 
@@ -68,8 +70,8 @@ Then in Chrome:
    appears in the top-right corner. Clicking the icon again hides it.
 
 **Generate cover letter** calls the backend and renders the letter, which has its
-own **Edit** / **Save** / **Cancel** (see below); **Log application** is still an
-inert placeholder.
+own **Copy**, **PDF** and **Edit** / **Save** / **Cancel** (see below);
+**Log application** is still an inert placeholder.
 **Show info** parses the current page and renders company, role, location,
 description, skills and URL; **Hide** collapses that view while keeping the vacancy in
 React state. The vacancy's own **Edit** (offered only while the vacancy is
@@ -130,6 +132,8 @@ with it.
 | [api/backendClient.ts](extension/src/api/backendClient.ts) | The `fetch` itself |
 | [ui/components/CoverLetterView.tsx](extension/src/ui/components/CoverLetterView.tsx) | Renders the result |
 | [ui/components/CoverLetterEditor.tsx](extension/src/ui/components/CoverLetterEditor.tsx) | Replaces it while editing |
+| [utils/clipboard.ts](extension/src/utils/clipboard.ts) | `copyText`, with an http fallback |
+| [utils/pdf.ts](extension/src/utils/pdf.ts) | Renders the PDF and names the file |
 
 Errors never cross the boundary as exceptions. `chrome.runtime.sendMessage`
 structured-clones its payload, and an `Error` clones to an empty object, so the
@@ -167,6 +171,40 @@ Two consequences worth knowing. Saving is refused while the textarea is blank �
 an empty letter is not a result worth keeping, and Cancel is the way back to the
 saved one. And pressing **Generate cover letter** again drops an open draft along
 with the letter it was drafted from, since neither has anything left to apply to.
+
+### Copying it and saving it as a PDF
+
+**Copy** and **PDF** sit next to **Edit** in the section header. Both read the
+same `coverLetter` string the editor writes to, so they act on the text as
+shown — a saved edit is what gets copied and what lands in the PDF, and neither
+can reach back to the model's original wording.
+
+`copyText` in [utils/clipboard.ts](extension/src/utils/clipboard.ts) prefers
+`navigator.clipboard`, which is only defined in a secure context. Vacancies are
+not always served over https, so there is an `execCommand` fallback — deprecated,
+but the only thing that works on a plain http page. Its textarea goes into the
+*page* document rather than the panel's shadow root, because `execCommand` copies
+the document's selection and a selection inside a shadow tree is not visible as
+one.
+
+The PDF is built in the page by [jsPDF](https://github.com/parallax/jsPDF) —
+A4, Helvetica 11pt, 56pt margins, wrapped on real font metrics with the letter's
+own paragraph breaks preserved, and a new page whenever the text runs past the
+bottom margin. A blob URL on a synthetic anchor triggers the save, which keeps
+the extension off the `downloads` permission; that would otherwise have to be
+requested for every site the content script runs on.
+
+File names are `cover-letter-{company}-{role}.pdf`, sanitized by whitelist down
+to `[a-z0-9-]` — accents are decomposed and stripped, everything else collapses
+to a hyphen, each field is capped at 60 characters, and a field the parser could
+not resolve drops out rather than leaving a doubled hyphen. Path separators and
+`..` cannot survive that, so the name can never escape the download directory.
+`cover-letter.pdf` is what you get when neither field is known.
+
+One cost worth knowing: jsPDF takes `dist/content.js` from 210 kB to 993 kB
+(303 kB gzipped). It bundles into the single IIFE the content script needs, with
+no separate chunks, so it loads — but it is by far the largest thing in the
+extension.
 
 One caveat inherited from MV3: the service worker can be evicted while idle, and
 a slow model keeps the request in flight for tens of seconds. If the worker is
@@ -210,7 +248,7 @@ value, so priority is expressed purely by argument order.
 but between metadata and the generic DOM the *more complete* value wins:
 `og:description` is a truncated blurb, whereas the DOM fallback is usually the
 whole posting body. A short-but-present description is the worst outcome — it
-looks usable, so it would suppress the LLM fallback that a later milestone adds.
+looks usable, so it would suppress the LLM fallback described below.
 
 `skills` is best-effort by design, and has one strategy the other fields do not.
 Where a posting names no container — the list is a run of sibling text nodes
@@ -234,11 +272,57 @@ into the result untouched; a source that tries to supply a `url` is ignored.
 
 `PageTextExtractor.extractRelevantPageText(document)` returns cleaned page text
 (scripts, styles, nav, footer, cookie banners and hidden content removed,
-whitespace normalized). It is groundwork for the LLM fallback in a later
-milestone and is not called by `parseVacancy`.
+whitespace normalized). `parseVacancy` does not call it; `App` does, and only
+when the fallback is about to run.
 
 [`App`](extension/src/ui/App.tsx) is the only caller: **Show info** parses the
 page, and **Generate cover letter** parses it too when nothing is in state yet.
+
+### LLM fallback for missing fields
+
+The deterministic parsers always run first and their result is shown
+immediately. Only then, if a required field came back empty, does the panel ask
+the backend — and only about those fields.
+
+```
+parse locally  ->  url from window.location.href  ->  which required fields are empty?
+                                                      |
+                                    none ------------>+--> done, local result stands
+                                                      |
+                                    some ------------>  cleaned page text
+                                                        -> POST /parser
+                                                        -> fill empty fields only
+```
+
+The model is never given the URL as a source. It cannot open one, so the request
+carries the evidence with the question: the cleaned page text from
+`PageTextExtractor`, the fields already resolved, and the names of the ones that
+are not. The URL is sent as an identifier and the prompt says so.
+
+| Module | Role |
+| --- | --- |
+| [parser/requiredFields.ts](extension/src/parser/requiredFields.ts) | The two lists, and which of them a vacancy is missing |
+| [parser/shouldUseLlmFallback.ts](extension/src/parser/shouldUseLlmFallback.ts) | The single gate to an LLM call |
+| [parser/applyLlmFallback.ts](extension/src/parser/applyLlmFallback.ts) | `mergeLlmFallback` — fills empty fields, overwrites none |
+
+Two lists, not one. `REQUIRED_PARSER_FIELDS` is all six fields, mirroring
+`config/required-parser-fields.json`: that is what a complete parse must
+produce. `LLM_FALLBACK_FIELDS` is the same list minus `url`, because `url` is
+required of a parse but can never be the model's job — it comes from the address
+bar, and a guess could only make it worse. `url` is dropped defensively in three
+places: it is filtered out of the missing-field list, it is not in
+`VACANCY_TEXT_FIELDS` so `mergeLlmFallback` never touches it, and the backend
+returns `422` if it is requested anyway.
+
+**The fallback only fills.** A value found by the deterministic parsers, or typed
+by hand, always wins over the model's. The merge runs field by field over the
+current vacancy and skips any that already holds text, so a hand-edit made while
+the request is in flight survives it too.
+
+A failed lookup is not a failed parse: the deterministic result stays on screen
+and the error goes to the status line, leaving the gaps for the user to fill in.
+Fields the model could not support from the page are reported as *Still not
+found* rather than quietly left blank.
 
 ## Configuration
 
@@ -265,8 +349,8 @@ and nothing else.
 | `LLM_MODEL` | *(the model id)* | The LLM client |
 | `CANDIDATE_PROFILE` | CV data the cover letter is written from | `POST /cover-letter` |
 | `COVER_LETTER_PROMPT` | Predetermined rules, passed to the model verbatim | `POST /cover-letter` |
-| `PARSER_PROMPT` | Prompt for the LLM parser fallback | Later milestone |
-| `REQUIRED_PARSER_FIELDS` | Fields a parse must produce | Later milestone |
+| `PARSER_PROMPT` | Prompt for the LLM parser fallback | `POST /parser` |
+| `REQUIRED_PARSER_FIELDS` | Fields a parse must produce | `POST /parser` |
 | `LOG_FIELDS` | Columns written to the application ledger | Later milestone |
 | `GOOGLE_SHEETS_CONFIG` | Target spreadsheet and worksheet | Later milestone |
 | `GOOGLE_CREDENTIALS_PATH` | Service-account key | Later milestone |
@@ -333,6 +417,52 @@ exactly those two labels followed by JSON, so the labels there and the wording
 in the rules file have to stay in step. Vacancy fields the parser could not
 resolve are dropped rather than sent as `null` — the rules forbid inventing
 detail, and an explicit null invites a sentence apologizing for the gap.
+
+### `POST /parser`
+
+The LLM fallback. Takes the page along with the question, because the model
+cannot open a URL:
+
+```json
+{
+  "url": "https://example.com/job/123",
+  "pageText": "cleaned visible vacancy page text...",
+  "parsedVacancy": { "company": null, "role": "Backend Engineer", "url": "..." },
+  "missingFields": ["company", "location"]
+}
+```
+
+Returns only what was asked about. A field that was requested but could not be
+supported by the page is present and `null`; one that was not requested is
+absent entirely:
+
+```json
+{ "company": "Example Company", "location": null }
+```
+
+`missingFields` is validated twice. The schema rejects `url` and any name that
+is not a vacancy text field with `422`;
+[`llm_parser_service`](backend/app/services/llm_parser_service.py) then checks
+the rest against `REQUIRED_PARSER_FIELDS` from `config/.env`, so trimming that
+file narrows what the model is allowed to answer about. `500` still means a
+config file is missing, `502` still means the model failed — including when it
+replies with something that is not a JSON object.
+
+Three things keep an invented value from reaching the vacancy. The reply is
+requested in JSON mode, falling back to a plain call for models that reject the
+parameter and tolerating a code fence if one comes back. The result dict is
+built from the *request*, so a key the caller did not ask about cannot appear
+however insistently the model offers it. And anything that is not usable text —
+a number, an object, a blank string — becomes `null`, on the grounds that a
+field the model got wrong-shaped is a field it did not resolve.
+
+[`parser_prompt.py`](backend/app/prompts/parser_prompt.py) appends an output
+contract after the configured `PARSER_PROMPT` text. That duplication is
+deliberate: the prompt file is user-owned and may be reworded, but the four
+guarantees the caller depends on — requested fields only, evidence from the
+supplied text only, `null` when unknown, nothing invented — have to survive
+that. Page text is truncated at 24 000 characters when building the prompt, and
+at 40 000 in the extension before it ever crosses the message channel.
 
 ### Credentials
 

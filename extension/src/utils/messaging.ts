@@ -5,8 +5,11 @@
 
 import {
   GENERATE_COVER_LETTER,
+  RESOLVE_MISSING_FIELDS,
   type CoverLetterResult,
   type GenerateCoverLetterMessage,
+  type MissingFieldsResult,
+  type ResolveMissingFieldsMessage,
 } from '../models/messages';
 import type { Vacancy } from '../models/Vacancy';
 
@@ -14,33 +17,73 @@ export async function requestCoverLetterFromBackground(
   vacancy: Vacancy,
 ): Promise<CoverLetterResult> {
   const message: GenerateCoverLetterMessage = { type: GENERATE_COVER_LETTER, vacancy };
+  const result = await send(message);
 
-  let result: unknown;
+  if (result.failure !== null) {
+    return { ok: false, error: result.failure };
+  }
+
+  return isCoverLetterResult(result.reply)
+    ? result.reply
+    : { ok: false, error: UNEXPECTED_REPLY };
+}
+
+export async function requestMissingFieldsFromBackground(
+  request: Omit<ResolveMissingFieldsMessage, 'type'>,
+): Promise<MissingFieldsResult> {
+  const message: ResolveMissingFieldsMessage = { type: RESOLVE_MISSING_FIELDS, ...request };
+  const result = await send(message);
+
+  if (result.failure !== null) {
+    return { ok: false, error: result.failure };
+  }
+
+  return isMissingFieldsResult(result.reply)
+    ? result.reply
+    : { ok: false, error: UNEXPECTED_REPLY };
+}
+
+const WORKER_SILENT =
+  'The extension background worker did not respond. Reload the page and try again.';
+const UNEXPECTED_REPLY = 'The extension background worker sent an unexpected reply.';
+
+async function send(
+  message: ExtensionRequest,
+): Promise<{ reply: unknown; failure: string | null }> {
   try {
-    result = await chrome.runtime.sendMessage(message);
+    return { reply: await chrome.runtime.sendMessage(message), failure: null };
   } catch {
     // The worker died mid-request, or the extension was reloaded while this
     // page kept an orphaned content script.
-    return {
-      ok: false,
-      error: 'The extension background worker did not respond. Reload the page and try again.',
-    };
+    return { reply: null, failure: WORKER_SILENT };
   }
+}
 
-  if (!isCoverLetterResult(result)) {
-    return { ok: false, error: 'The extension background worker sent an unexpected reply.' };
-  }
+type ExtensionRequest = GenerateCoverLetterMessage | ResolveMissingFieldsMessage;
 
-  return result;
+function isOkFlagged(value: unknown): value is { ok: boolean } {
+  return typeof value === 'object' && value !== null && 'ok' in value;
 }
 
 function isCoverLetterResult(value: unknown): value is CoverLetterResult {
-  if (typeof value !== 'object' || value === null || !('ok' in value)) {
+  if (!isOkFlagged(value)) {
     return false;
   }
 
-  const result = value as Partial<CoverLetterResult>;
-  return result.ok === true
-    ? typeof (result as { coverLetter?: unknown }).coverLetter === 'string'
-    : typeof (result as { error?: unknown }).error === 'string';
+  return value.ok
+    ? typeof (value as { coverLetter?: unknown }).coverLetter === 'string'
+    : typeof (value as { error?: unknown }).error === 'string';
+}
+
+function isMissingFieldsResult(value: unknown): value is MissingFieldsResult {
+  if (!isOkFlagged(value)) {
+    return false;
+  }
+
+  if (!value.ok) {
+    return typeof (value as { error?: unknown }).error === 'string';
+  }
+
+  const fields = (value as { fields?: unknown }).fields;
+  return typeof fields === 'object' && fields !== null;
 }

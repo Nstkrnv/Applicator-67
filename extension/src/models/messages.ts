@@ -20,7 +20,25 @@ export interface GenerateCoverLetterMessage {
   vacancy: Vacancy;
 }
 
-export type ExtensionMessage = TogglePanelMessage | GenerateCoverLetterMessage;
+/**
+ * Panel -> service worker: resolve the fields the deterministic parsers left
+ * empty. The page goes with the question -- the model cannot open the URL, so
+ * the cleaned page text is the only evidence it gets.
+ */
+export const RESOLVE_MISSING_FIELDS = 'jaa/resolve-missing-fields';
+
+export interface ResolveMissingFieldsMessage {
+  type: typeof RESOLVE_MISSING_FIELDS;
+  url: string;
+  pageText: string;
+  parsedVacancy: Vacancy;
+  missingFields: string[];
+}
+
+export type ExtensionMessage =
+  | TogglePanelMessage
+  | GenerateCoverLetterMessage
+  | ResolveMissingFieldsMessage;
 
 /**
  * Reply to {@link GenerateCoverLetterMessage}.
@@ -31,4 +49,12 @@ export type ExtensionMessage = TogglePanelMessage | GenerateCoverLetterMessage;
  */
 export type CoverLetterResult =
   | { ok: true; coverLetter: string }
+  | { ok: false; error: string };
+
+/**
+ * Reply to {@link ResolveMissingFieldsMessage}: only the requested fields, and
+ * only the ones the model could support from the page. `url` never appears.
+ */
+export type MissingFieldsResult =
+  | { ok: true; fields: Partial<Vacancy> }
   | { ok: false; error: string };

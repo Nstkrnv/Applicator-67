@@ -1,8 +1,18 @@
 import { useEffect, useState } from 'react';
 
+import { MAX_PAGE_TEXT_CHARS } from '../config/constants';
 import type { Vacancy } from '../models/Vacancy';
+import { mergeLlmFallback } from '../parser/applyLlmFallback';
+import { extractRelevantPageText } from '../parser/PageTextExtractor';
+import { getMissingRequiredFields, LLM_FALLBACK_FIELDS } from '../parser/requiredFields';
+import { shouldUseLlmFallback } from '../parser/shouldUseLlmFallback';
 import { parseVacancy } from '../parser/VacancyParser';
-import { requestCoverLetterFromBackground } from '../utils/messaging';
+import { copyText } from '../utils/clipboard';
+import {
+  requestCoverLetterFromBackground,
+  requestMissingFieldsFromBackground,
+} from '../utils/messaging';
+import { downloadCoverLetterPdf } from '../utils/pdf';
 import { subscribeToToggle } from '../utils/panelBus';
 import Sidebar, { type PanelStatus } from './components/Sidebar';
 
@@ -25,6 +35,8 @@ export default function App() {
   const [coverLetter, setCoverLetter] = useState<string | null>(null);
   const [isGeneratingCoverLetter, setGeneratingCoverLetter] = useState(false);
   const [isEditingCoverLetter, setEditingCoverLetter] = useState(false);
+  /** A `/parser` round trip is in flight for the fields the parsers missed. */
+  const [isResolvingVacancy, setResolvingVacancy] = useState(false);
   /** Page the current vacancy was parsed from, before any manual URL edit. */
   const [parsedFromUrl, setParsedFromUrl] = useState<string | null>(null);
 
@@ -35,25 +47,80 @@ export default function App() {
   const showError = (text: string) => setStatus({ text, tone: 'error' });
 
   /**
-   * Parse the page into state and reveal the result. Returns the vacancy so a
+   * Parse the page into state and reveal the result, asking the backend to fill
+   * anything the deterministic parsers left empty. Returns the vacancy so a
    * caller can use it immediately, without waiting for the state to settle.
    */
-  const readVacancyFromPage = (): Vacancy | null => {
+  const readVacancyFromPage = async (): Promise<Vacancy | null> => {
+    let parsed: Vacancy;
     try {
-      const parsed = parseVacancy(document);
-      setVacancy(parsed);
-      setParsedFromUrl(window.location.href);
-      setEditingVacancy(false);
-      setStatus(null);
-      setVacancyVisible(true);
-      return parsed;
+      parsed = parseVacancy(document);
     } catch (error) {
       showError(`Could not read this page: ${describeError(error)}`);
       return null;
     }
+
+    // Show the deterministic result before asking anyone anything: it is
+    // complete on most pages, and on the rest it is still what the fallback
+    // will be refining.
+    setVacancy(parsed);
+    setParsedFromUrl(window.location.href);
+    setEditingVacancy(false);
+    setStatus(null);
+    setVacancyVisible(true);
+
+    const missingFields = getMissingRequiredFields(parsed, [...LLM_FALLBACK_FIELDS]);
+    if (!shouldUseLlmFallback(missingFields)) {
+      return parsed;
+    }
+
+    return resolveMissingFields(parsed, missingFields);
   };
 
-  const handleShowInfo = () => {
+  /** Ask the backend for `missingFields`, and fill only what is still empty. */
+  const resolveMissingFields = async (
+    parsed: Vacancy,
+    missingFields: string[],
+  ): Promise<Vacancy> => {
+    setResolvingVacancy(true);
+    showInfo(`Looking up ${missingFields.join(', ')}...`);
+
+    try {
+      const result = await requestMissingFieldsFromBackground({
+        // Never from the model, and never in doubt: the address bar.
+        url: parsed.url,
+        pageText: extractRelevantPageText(document).slice(0, MAX_PAGE_TEXT_CHARS),
+        parsedVacancy: parsed,
+        missingFields,
+      });
+
+      if (!result.ok) {
+        // A failed lookup is not a failed parse. The deterministic result
+        // stands, and the gaps are the user's to fill in by hand.
+        showError(`Could not look up ${missingFields.join(', ')}: ${result.error}`);
+        return parsed;
+      }
+
+      const merged = mergeLlmFallback(parsed, result.fields);
+      // Functional form: if the vacancy changed while the request was in
+      // flight, merge into what is there now. mergeLlmFallback never
+      // overwrites, so a hand-edit made in the meantime still wins.
+      setVacancy((current) => (current === null ? merged : mergeLlmFallback(current, result.fields)));
+
+      const stillMissing = getMissingRequiredFields(merged, missingFields);
+      setStatus(
+        stillMissing.length === 0
+          ? null
+          : { text: `Still not found: ${stillMissing.join(', ')}.`, tone: 'info' },
+      );
+
+      return merged;
+    } finally {
+      setResolvingVacancy(false);
+    }
+  };
+
+  const handleShowInfo = async () => {
     // Only re-parse for a page we have not read yet. Job boards navigate
     // without reloading, so the URL is what tells one vacancy from the next --
     // and re-parsing unconditionally would silently discard manual edits.
@@ -62,7 +129,7 @@ export default function App() {
       return;
     }
 
-    readVacancyFromPage();
+    await readVacancyFromPage();
   };
 
   // Presentation only. The parsed vacancy stays in state so the cover-letter
@@ -84,10 +151,37 @@ export default function App() {
     showInfo('Cover letter updated.');
   };
 
+  // Copy and PDF both read `coverLetter`, which Save has already replaced, so
+  // neither can reach back to the model's original wording.
+  const handleCopyCoverLetter = async () => {
+    if (coverLetter === null) {
+      return;
+    }
+
+    try {
+      await copyText(coverLetter);
+      showInfo('Cover letter copied.');
+    } catch (error) {
+      showError(`Could not copy the cover letter: ${describeError(error)}`);
+    }
+  };
+
+  const handleDownloadCoverLetterPdf = () => {
+    if (coverLetter === null) {
+      return;
+    }
+
+    try {
+      downloadCoverLetterPdf(coverLetter, vacancy?.company ?? null, vacancy?.role ?? null);
+    } catch (error) {
+      showError(`Could not create the PDF: ${describeError(error)}`);
+    }
+  };
+
   const handleGenerateCoverLetter = async () => {
     // Whatever is in state wins, edits included; falling back to a fresh parse
     // only when there is nothing there saves a mandatory trip through Show info.
-    const target = vacancy ?? readVacancyFromPage();
+    const target = vacancy ?? (await readVacancyFromPage());
     if (target === null) {
       return;
     }
@@ -127,10 +221,11 @@ export default function App() {
       coverLetter={coverLetter}
       isGeneratingCoverLetter={isGeneratingCoverLetter}
       isEditingCoverLetter={isEditingCoverLetter}
+      isResolvingVacancy={isResolvingVacancy}
       onClose={() => setIsOpen(false)}
       onGenerateCoverLetter={() => void handleGenerateCoverLetter()}
       onLogApplication={() => showInfo('Application logging is not wired up yet.')}
-      onShowInfo={handleShowInfo}
+      onShowInfo={() => void handleShowInfo()}
       onHideInfo={handleHideInfo}
       onEditVacancy={() => setEditingVacancy(true)}
       onSaveVacancy={handleSaveVacancy}
@@ -140,6 +235,8 @@ export default function App() {
       // Unmounting the editor discards its draft; `coverLetter` was never
       // touched, so the last saved text is what comes back.
       onCancelCoverLetterEdit={() => setEditingCoverLetter(false)}
+      onCopyCoverLetter={() => void handleCopyCoverLetter()}
+      onDownloadCoverLetterPdf={handleDownloadCoverLetterPdf}
     />
   );
 }

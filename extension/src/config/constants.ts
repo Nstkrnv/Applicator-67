@@ -14,6 +14,16 @@ export const BACKEND_BASE_URL = 'http://127.0.0.1:8000';
 
 export const COVER_LETTER_ENDPOINT = `${BACKEND_BASE_URL}/cover-letter`;
 
+export const PARSER_ENDPOINT = `${BACKEND_BASE_URL}/parser`;
+
+/**
+ * Cap on the page text sent to the fallback parser. A vacancy page can carry
+ * hundreds of kilobytes of navigation and boilerplate, and all of it would
+ * cross the message channel before the backend ever saw it. The backend
+ * truncates again, lower, when building the prompt.
+ */
+export const MAX_PAGE_TEXT_CHARS = 40_000;
+
 /**
  * Comfortably longer than the backend's own OpenAI timeout, so a slow model
  * surfaces as the backend's error rather than as a bare client abort.

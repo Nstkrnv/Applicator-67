@@ -5,8 +5,10 @@ never from the extension.
 """
 
 import logging
+from typing import Any
 
-from openai import APIError, AsyncOpenAI, OpenAIError
+from openai import APIError, AsyncOpenAI, BadRequestError, OpenAIError
+from openai.types.chat import ChatCompletion
 
 from app.config.settings import Settings, get_settings
 
@@ -37,27 +39,35 @@ def _get_client(settings: Settings) -> AsyncOpenAI:
     return _client
 
 
-async def generate_text(prompt: str) -> str:
-    """Send ``prompt`` to the configured model and return its text."""
+async def generate_text(
+    prompt: str,
+    *,
+    json_mode: bool = False,
+    max_tokens: int | None = None,
+) -> str:
+    """Send ``prompt`` to the configured model and return its text.
+
+    ``json_mode`` asks the API to constrain the reply to a JSON object, which
+    removes prose and code fences from the parser's answer. Not every model
+    accepts the parameter, so a rejection falls back to a plain call rather
+    than failing the request -- the prompt asks for JSON either way.
+    """
     settings = get_settings()
     if not settings.LLM_MODEL:
         raise LlmError("LLM_MODEL is not set in config/.env.")
 
     client = _get_client(settings)
+    request: dict[str, Any] = {
+        "model": settings.LLM_MODEL,
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": settings.LLM_TEMPERATURE,
+        "max_completion_tokens": max_tokens or settings.LLM_MAX_TOKENS,
+    }
 
-    try:
-        response = await client.chat.completions.create(
-            model=settings.LLM_MODEL,
-            messages=[{"role": "user", "content": prompt}],
-            temperature=settings.LLM_TEMPERATURE,
-            max_completion_tokens=settings.LLM_MAX_TOKENS,
-        )
-    except APIError as error:
-        logger.exception("OpenAI request failed")
-        raise LlmError(f"OpenAI request failed: {error}") from error
-    except OpenAIError as error:
-        logger.exception("OpenAI client error")
-        raise LlmError(f"OpenAI client error: {error}") from error
+    if json_mode:
+        request["response_format"] = {"type": "json_object"}
+
+    response = await _create(client, request, retry_without_json_mode=json_mode)
 
     if not response.choices:
         raise LlmError("OpenAI returned no choices.")
@@ -66,3 +76,31 @@ async def generate_text(prompt: str) -> str:
     if not text:
         raise LlmError("OpenAI returned an empty response.")
     return text
+
+
+async def _create(
+    client: AsyncOpenAI,
+    request: dict[str, Any],
+    *,
+    retry_without_json_mode: bool,
+) -> ChatCompletion:
+    try:
+        return await client.chat.completions.create(**request)
+    except BadRequestError as error:
+        if retry_without_json_mode and "response_format" in str(error):
+            logger.warning(
+                "%s rejected response_format; retrying without JSON mode", request["model"]
+            )
+            return await _create(
+                client,
+                {key: value for key, value in request.items() if key != "response_format"},
+                retry_without_json_mode=False,
+            )
+        logger.exception("OpenAI rejected the request")
+        raise LlmError(f"OpenAI rejected the request: {error}") from error
+    except APIError as error:
+        logger.exception("OpenAI request failed")
+        raise LlmError(f"OpenAI request failed: {error}") from error
+    except OpenAIError as error:
+        logger.exception("OpenAI client error")
+        raise LlmError(f"OpenAI client error: {error}") from error

@@ -26,6 +26,7 @@ interface SidebarProps {
   coverLetter: string | null;
   isGeneratingCoverLetter: boolean;
   isEditingCoverLetter: boolean;
+  isResolvingVacancy: boolean;
   onClose: () => void;
   onGenerateCoverLetter: () => void;
   onLogApplication: () => void;
@@ -37,6 +38,8 @@ interface SidebarProps {
   onEditCoverLetter: () => void;
   onSaveCoverLetter: (coverLetter: string) => void;
   onCancelCoverLetterEdit: () => void;
+  onCopyCoverLetter: () => void;
+  onDownloadCoverLetterPdf: () => void;
 }
 
 export default function Sidebar({
@@ -47,6 +50,7 @@ export default function Sidebar({
   coverLetter,
   isGeneratingCoverLetter,
   isEditingCoverLetter,
+  isResolvingVacancy,
   onClose,
   onGenerateCoverLetter,
   onLogApplication,
@@ -58,6 +62,8 @@ export default function Sidebar({
   onEditCoverLetter,
   onSaveCoverLetter,
   onCancelCoverLetterEdit,
+  onCopyCoverLetter,
+  onDownloadCoverLetterPdf,
 }: SidebarProps) {
   const showsVacancy = isVacancyVisible && vacancy !== null;
 
@@ -83,7 +89,8 @@ export default function Sidebar({
         <LogApplicationButton onClick={onLogApplication} />
 
         <div className="jaa-actions-row">
-          <ShowInfoButton onClick={onShowInfo} />
+          {/* A second parse while the fallback is in flight would race it. */}
+          <ShowInfoButton onClick={onShowInfo} disabled={isResolvingVacancy} />
           <HideInfoButton onClick={onHideInfo} disabled={!isVacancyVisible} />
         </div>
       </div>
@@ -105,7 +112,12 @@ export default function Sidebar({
             onCancel={onCancelCoverLetterEdit}
           />
         ) : (
-          <CoverLetterView coverLetter={coverLetter} onEdit={onEditCoverLetter} />
+          <CoverLetterView
+            coverLetter={coverLetter}
+            onCopy={onCopyCoverLetter}
+            onDownloadPdf={onDownloadCoverLetterPdf}
+            onEdit={onEditCoverLetter}
+          />
         ))}
 
       {showsVacancy &&

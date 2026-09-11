@@ -80,3 +80,34 @@ def load_cover_letter_rules() -> str:
         raise ConfigFileError(f"COVER_LETTER_PROMPT ({path_for('COVER_LETTER_PROMPT')}) is empty.")
 
     return rules
+
+
+def load_parser_prompt() -> str:
+    """The fallback parser's instructions, passed to the model verbatim."""
+    prompt = read_text("PARSER_PROMPT").strip()
+
+    if not prompt:
+        raise ConfigFileError(f"PARSER_PROMPT ({path_for('PARSER_PROMPT')}) is empty.")
+
+    return prompt
+
+
+def load_required_parser_fields() -> list[str]:
+    """Fields a complete parse must produce.
+
+    This is the whole list, ``url`` included. ``url`` is still required of a
+    parse -- it just cannot be the LLM's job, since it comes from the address
+    bar. Dropping it is the caller's business; see
+    ``llm_parser_service.fields_the_model_may_resolve``.
+    """
+    fields = read_json("REQUIRED_PARSER_FIELDS")
+
+    if not isinstance(fields, list) or not all(isinstance(field, str) for field in fields):
+        raise ConfigFileError("REQUIRED_PARSER_FIELDS must contain a JSON array of strings.")
+
+    if not fields:
+        raise ConfigFileError(
+            f"REQUIRED_PARSER_FIELDS ({path_for('REQUIRED_PARSER_FIELDS')}) is empty."
+        )
+
+    return fields

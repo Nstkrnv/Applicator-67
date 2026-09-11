@@ -173,6 +173,15 @@
   gap: 8px;
 }
 
+.jaa-cover-letter__actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  /* The row already sits at the panel's right edge; without this the link
+     buttons stretch as flex children and the group drifts left. */
+  flex: none;
+}
+
 .jaa-cover-letter__heading {
   margin: 0;
   font-size: 11px;
