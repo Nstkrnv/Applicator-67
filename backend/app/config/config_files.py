@@ -4,9 +4,16 @@ Callers pass the ``.env`` key, never a file name: ``load_candidate_profile()``
 asks for ``CANDIDATE_PROFILE`` and gets whatever that key points at. Files are
 read on every request rather than cached, so editing the profile or the prompt
 takes effect without restarting the server.
+
+One key, ``COVER_LETTER_PROMPT``, names a family of files rather than one:
+``cover-letter-prompt.*`` stands for every prompt sitting next to it, and
+whatever the ``*`` matched is the locale. Dropping
+``cover-letter-prompt.de`` into ``config/`` is the whole of adding German --
+no locale is written down here, in the API, or in the extension.
 """
 
 import json
+import re
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -15,6 +22,15 @@ from app.config.settings import get_settings
 
 class ConfigFileError(RuntimeError):
     """A config file named in ``config/.env`` is missing, empty or unreadable."""
+
+
+class UnknownLocaleError(ConfigFileError):
+    """A locale was asked for that no file in ``config/`` provides.
+
+    A subclass, because the fix is still a config file -- but a distinct one,
+    because the caller chose the locale and deserves to be told so with a list
+    of what is on offer, rather than a 500 about the server's own setup.
+    """
 
 
 def path_for(env_key: str) -> Path:
@@ -72,12 +88,103 @@ def load_candidate_profile() -> dict[str, Any]:
     return profile
 
 
-def load_cover_letter_rules() -> str:
-    """The predetermined rules, passed to the model verbatim."""
-    rules = read_text("COVER_LETTER_PROMPT").strip()
+#: What a ``*`` is allowed to have stood for. One word, so that a backup or an
+#: editor's leftover sitting next to the prompts -- ``cover-letter-prompt.en.bak``,
+#: ``cover-letter-prompt.ru.swp`` -- is not offered as a language. Which words
+#: are locales is still decided by nothing but what is in ``config/``.
+_LOCALE = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def _split_pattern(env_key: str) -> tuple[Path, str]:
+    """Directory and file-name pattern for a key whose value contains a ``*``.
+
+    The wildcard has to be in the file name: a pattern across directories would
+    make the locale a folder, and nothing here goes looking for one.
+    """
+    path = path_for(env_key)
+
+    if any("*" in part for part in path.parent.parts):
+        raise ConfigFileError(
+            f"{env_key} in config/.env puts a * in a directory name ({path}). "
+            f"The * belongs in the file name, e.g. cover-letter-prompt.*"
+        )
+
+    if path.name.count("*") != 1:
+        raise ConfigFileError(
+            f"{env_key} in config/.env is {path.name!r}, which names one file. It has to name "
+            f"a family of them with exactly one *, e.g. cover-letter-prompt.* -- whatever the "
+            f"* stands for is the locale."
+        )
+
+    return path.parent, path.name
+
+
+def _locales_in(directory: Path, pattern: str) -> list[str]:
+    """Every locale ``pattern`` actually matches a file for, sorted."""
+    before, after = pattern.split("*", 1)
+    matcher = re.compile(f"{re.escape(before)}(.+){re.escape(after)}")
+
+    locales: set[str] = set()
+    for entry in directory.glob(pattern):
+        if not entry.is_file():
+            continue
+
+        matched = matcher.fullmatch(entry.name)
+        if matched is not None and _LOCALE.fullmatch(matched.group(1)):
+            locales.add(matched.group(1))
+
+    return sorted(locales)
+
+
+def available_cover_letter_locales() -> list[str]:
+    """Every locale a cover letter can be written in.
+
+    Discovered by looking, never listed. Adding a language is adding a file:
+    no locale is named in this module, in the API, or in the extension.
+    """
+    directory, pattern = _split_pattern("COVER_LETTER_PROMPT")
+    locales = _locales_in(directory, pattern)
+
+    if not locales:
+        raise ConfigFileError(
+            f"COVER_LETTER_PROMPT in config/.env matches nothing: no file in {directory} is "
+            f"named {pattern}. Add one prompt per locale, e.g. {pattern.replace('*', 'en')}."
+        )
+
+    return locales
+
+
+def load_cover_letter_rules(locale: str) -> str:
+    """The predetermined rules for ``locale``, passed to the model verbatim."""
+    directory, pattern = _split_pattern("COVER_LETTER_PROMPT")
+    available = _locales_in(directory, pattern)
+
+    # Resolved against what is on disk rather than trusted: the file name is
+    # built from the locale, so taking the caller's string as given would let a
+    # request pick the path. Case-insensitively, because the button says EN and
+    # the file is called .en.
+    requested = locale.strip()
+    matched = next((known for known in available if known.lower() == requested.lower()), None)
+
+    if matched is None:
+        raise UnknownLocaleError(
+            f"No cover-letter prompt for locale {requested!r}. "
+            f"Available: {', '.join(available) if available else 'none'}. "
+            f"Add {pattern.replace('*', requested or '<locale>')} to {directory} to support it."
+        )
+
+    path = directory / pattern.replace("*", matched)
+
+    try:
+        rules = path.read_text(encoding="utf-8").strip()
+    except OSError as error:
+        # It was there a moment ago, when the glob found it.
+        raise ConfigFileError(
+            f"Could not read the {matched} cover-letter prompt ({path}): {error}"
+        ) from error
 
     if not rules:
-        raise ConfigFileError(f"COVER_LETTER_PROMPT ({path_for('COVER_LETTER_PROMPT')}) is empty.")
+        raise ConfigFileError(f"The {matched} cover-letter prompt ({path}) is empty.")
 
     return rules
 

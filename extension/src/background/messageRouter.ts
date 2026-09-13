@@ -8,14 +8,17 @@
 import {
   requestApplicationLog,
   requestCoverLetter,
+  requestCoverLetterLocales,
   requestMissingFields,
 } from '../api/backendClient';
 import { LOG_PREFIX } from '../config/constants';
 import type { Vacancy } from '../models/Vacancy';
 import {
   GENERATE_COVER_LETTER,
+  LIST_COVER_LETTER_LOCALES,
   LOG_APPLICATION,
   RESOLVE_MISSING_FIELDS,
+  type CoverLetterLocalesResult,
   type CoverLetterResult,
   type ExtensionMessage,
   type LogApplicationMessage,
@@ -28,8 +31,12 @@ export function registerMessageRouter(): void {
   chrome.runtime.onMessage.addListener((message: ExtensionMessage, _sender, sendResponse) => {
     switch (message?.type) {
       case GENERATE_COVER_LETTER:
-        void generateCoverLetter(message.vacancy).then(sendResponse);
+        void generateCoverLetter(message.vacancy, message.locale).then(sendResponse);
         // The reply is async, so the channel has to be held open synchronously.
+        return true;
+
+      case LIST_COVER_LETTER_LOCALES:
+        void listCoverLetterLocales().then(sendResponse);
         return true;
 
       case RESOLVE_MISSING_FIELDS:
@@ -48,11 +55,20 @@ export function registerMessageRouter(): void {
   });
 }
 
-async function generateCoverLetter(vacancy: Vacancy): Promise<CoverLetterResult> {
+async function generateCoverLetter(vacancy: Vacancy, locale: string): Promise<CoverLetterResult> {
   try {
-    return { ok: true, coverLetter: await requestCoverLetter(vacancy) };
+    return { ok: true, coverLetter: await requestCoverLetter(vacancy, locale) };
   } catch (error) {
     console.warn(`${LOG_PREFIX} cover letter request failed:`, error);
+    return { ok: false, error: describeError(error) };
+  }
+}
+
+async function listCoverLetterLocales(): Promise<CoverLetterLocalesResult> {
+  try {
+    return { ok: true, locales: await requestCoverLetterLocales() };
+  } catch (error) {
+    console.warn(`${LOG_PREFIX} cover letter locales request failed:`, error);
     return { ok: false, error: describeError(error) };
   }
 }

@@ -1,9 +1,11 @@
 """Builds the single prompt string sent to the model.
 
-The file named by ``COVER_LETTER_PROMPT`` in ``config/.env`` tells the model it
-will receive two named inputs, ``candidateProfile`` and ``vacancy``. This module
-is what actually supplies them, so the labels below have to keep matching the
-wording of that file.
+The prompt files matched by ``COVER_LETTER_PROMPT`` in ``config/.env`` -- one
+per locale -- tell the model it will receive two named inputs,
+``candidateProfile`` and ``vacancy``. This module is what actually supplies
+them, so the labels below have to keep matching the wording of every one of
+those files. The labels stay English in all of them: they name the JSON the
+model is being handed, not anything it writes.
 """
 
 import json

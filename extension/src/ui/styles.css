@@ -83,6 +83,28 @@
   width: auto;
 }
 
+/* Revealed under Generate cover letter. Wraps, because how many languages
+   there are is decided by config/ rather than by this panel. */
+.jaa-locales {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.jaa-locales__button {
+  flex: 1 1 0;
+  width: auto;
+  /* Two or three abreast read as a row of choices; below this they crowd. */
+  min-width: 72px;
+  letter-spacing: 0.04em;
+}
+
+.jaa-locales__note {
+  margin: 0;
+  font-size: 12px;
+  color: #6b7280;
+}
+
 .jaa-button {
   width: 100%;
   padding: 9px 12px;
@@ -91,6 +113,13 @@
   font: inherit;
   font-weight: 500;
   cursor: pointer;
+}
+
+/* Sits against the label rather than at the button's edge, so the pair reads
+   as one word-and-marker. */
+.jaa-button__caret {
+  font-size: 10px;
+  opacity: 0.85;
 }
 
 .jaa-button:focus-visible {

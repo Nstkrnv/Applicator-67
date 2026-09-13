@@ -1,5 +1,6 @@
 import type { Vacancy } from '../../models/Vacancy';
 import CoverLetterEditor from './CoverLetterEditor';
+import CoverLetterLocaleButtons from './CoverLetterLocaleButtons';
 import CoverLetterView from './CoverLetterView';
 import GenerateCoverLetterButton from './GenerateCoverLetterButton';
 import HideInfoButton from './HideInfoButton';
@@ -28,8 +29,13 @@ interface SidebarProps {
   isEditingCoverLetter: boolean;
   isResolvingVacancy: boolean;
   isLoggingApplication: boolean;
+  /** What the backend offers; `null` until it has been asked. */
+  coverLetterLocales: string[] | null;
+  isLocalePickerOpen: boolean;
+  isLoadingCoverLetterLocales: boolean;
   onClose: () => void;
-  onGenerateCoverLetter: () => void;
+  onToggleCoverLetterLocales: () => void;
+  onGenerateCoverLetter: (locale: string) => void;
   onLogApplication: () => void;
   onShowInfo: () => void;
   onHideInfo: () => void;
@@ -53,7 +59,11 @@ export default function Sidebar({
   isEditingCoverLetter,
   isResolvingVacancy,
   isLoggingApplication,
+  coverLetterLocales,
+  isLocalePickerOpen,
+  isLoadingCoverLetterLocales,
   onClose,
+  onToggleCoverLetterLocales,
   onGenerateCoverLetter,
   onLogApplication,
   onShowInfo,
@@ -84,10 +94,28 @@ export default function Sidebar({
       </header>
 
       <div className="jaa-panel__actions">
+        {/* Generating needs a language, so the button opens the choice rather
+            than making it. The languages themselves come from the backend. */}
         <GenerateCoverLetterButton
-          onClick={onGenerateCoverLetter}
+          onClick={onToggleCoverLetterLocales}
+          isExpanded={isLocalePickerOpen}
           isLoading={isGeneratingCoverLetter}
         />
+
+        {isLocalePickerOpen && isLoadingCoverLetterLocales && (
+          <p className="jaa-locales__note" role="status">
+            Finding languages...
+          </p>
+        )}
+
+        {isLocalePickerOpen && coverLetterLocales !== null && (
+          <CoverLetterLocaleButtons
+            locales={coverLetterLocales}
+            onSelect={onGenerateCoverLetter}
+            disabled={isGeneratingCoverLetter}
+          />
+        )}
+
         <LogApplicationButton onClick={onLogApplication} isLoading={isLoggingApplication} />
 
         <div className="jaa-actions-row">

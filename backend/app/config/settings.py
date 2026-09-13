@@ -38,7 +38,12 @@ class Settings(BaseSettings):
 
     # --- File names, resolved against config/ by config_files.path_for(). ---
     CANDIDATE_PROFILE: str = ""
+
+    #: The one pattern rather than a name: ``cover-letter-prompt.*`` stands for
+    #: one prompt file per locale, and the ``*`` is the locale. See
+    #: ``config_files.available_cover_letter_locales``.
     COVER_LETTER_PROMPT: str = ""
+
     PARSER_PROMPT: str = ""
     REQUIRED_PARSER_FIELDS: str = ""
     LOG_FIELDS: str = ""

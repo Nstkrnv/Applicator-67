@@ -14,6 +14,13 @@ export const BACKEND_BASE_URL = 'http://127.0.0.1:8000';
 
 export const COVER_LETTER_ENDPOINT = `${BACKEND_BASE_URL}/cover-letter`;
 
+/**
+ * The languages a cover letter can be asked for. Fetched rather than listed:
+ * the backend answers with whatever prompt files `config/` holds, so adding a
+ * language never touches the extension.
+ */
+export const COVER_LETTER_LOCALES_ENDPOINT = `${BACKEND_BASE_URL}/cover-letter/locales`;
+
 export const PARSER_ENDPOINT = `${BACKEND_BASE_URL}/parser`;
 
 export const LOG_APPLICATION_ENDPOINT = `${BACKEND_BASE_URL}/log-application`;

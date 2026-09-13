@@ -18,6 +18,26 @@ export const GENERATE_COVER_LETTER = 'jaa/generate-cover-letter';
 export interface GenerateCoverLetterMessage {
   type: typeof GENERATE_COVER_LETTER;
   vacancy: Vacancy;
+  /**
+   * Which language to write in: one of the names
+   * {@link ListCoverLetterLocalesMessage} came back with, passed through
+   * untouched. Nothing on this side knows what any of them mean -- the backend
+   * has one prompt file per locale, and that file is the language.
+   */
+  locale: string;
+}
+
+/**
+ * Panel -> service worker: which languages can a letter be asked for?
+ *
+ * Asked rather than assumed, and asked of the backend rather than of a list
+ * here, so that dropping a new prompt file into `config/` is the whole of
+ * adding a language.
+ */
+export const LIST_COVER_LETTER_LOCALES = 'jaa/list-cover-letter-locales';
+
+export interface ListCoverLetterLocalesMessage {
+  type: typeof LIST_COVER_LETTER_LOCALES;
 }
 
 /**
@@ -57,6 +77,7 @@ export interface LogApplicationMessage {
 export type ExtensionMessage =
   | TogglePanelMessage
   | GenerateCoverLetterMessage
+  | ListCoverLetterLocalesMessage
   | ResolveMissingFieldsMessage
   | LogApplicationMessage;
 
@@ -69,6 +90,15 @@ export type ExtensionMessage =
  */
 export type CoverLetterResult =
   | { ok: true; coverLetter: string }
+  | { ok: false; error: string };
+
+/**
+ * Reply to {@link ListCoverLetterLocalesMessage}: the locale names as the
+ * backend spells them, in the order it listed them. The panel renders one
+ * button per entry and sends the entry back as it came.
+ */
+export type CoverLetterLocalesResult =
+  | { ok: true; locales: string[] }
   | { ok: false; error: string };
 
 /**

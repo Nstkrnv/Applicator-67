@@ -15,6 +15,7 @@ import { copyText } from '../utils/clipboard';
 import {
   requestApplicationLogFromBackground,
   requestCoverLetterFromBackground,
+  requestCoverLetterLocalesFromBackground,
   requestMissingFieldsFromBackground,
 } from '../utils/messaging';
 import { downloadCoverLetterPdf } from '../utils/pdf';
@@ -40,6 +41,16 @@ export default function App() {
   const [coverLetter, setCoverLetter] = useState<string | null>(null);
   const [isGeneratingCoverLetter, setGeneratingCoverLetter] = useState(false);
   const [isEditingCoverLetter, setEditingCoverLetter] = useState(false);
+  /** Whether the language buttons under Generate cover letter are showing. */
+  const [isLocalePickerOpen, setLocalePickerOpen] = useState(false);
+  /**
+   * The languages the backend has a prompt for, or `null` until it has been
+   * asked. Fetched once and kept: the answer comes from files in `config/`,
+   * which do not change while a page is open, and asking on every click would
+   * put a round trip in front of every letter.
+   */
+  const [coverLetterLocales, setCoverLetterLocales] = useState<string[] | null>(null);
+  const [isLoadingCoverLetterLocales, setLoadingCoverLetterLocales] = useState(false);
   /** A `/parser` round trip is in flight for the fields the parsers missed. */
   const [isResolvingVacancy, setResolvingVacancy] = useState(false);
   /** A `/log-application` round trip is in flight. */
@@ -185,7 +196,48 @@ export default function App() {
     }
   };
 
-  const handleGenerateCoverLetter = async () => {
+  /**
+   * Reveal the language buttons, asking the backend what the languages are the
+   * first time. Nothing here names a locale: the list is whatever `config/`
+   * holds a cover-letter prompt for.
+   */
+  const handleToggleCoverLetterLocales = async () => {
+    if (isLocalePickerOpen) {
+      setLocalePickerOpen(false);
+      return;
+    }
+
+    setLocalePickerOpen(true);
+
+    if (coverLetterLocales !== null) {
+      return;
+    }
+
+    setLoadingCoverLetterLocales(true);
+    setStatus(null);
+
+    try {
+      const result = await requestCoverLetterLocalesFromBackground();
+
+      if (result.ok) {
+        setCoverLetterLocales(result.locales);
+        return;
+      }
+
+      // Nothing came back to choose from, so there is nothing to leave open --
+      // and closing it makes the next click a retry.
+      setLocalePickerOpen(false);
+      showError(result.error);
+    } finally {
+      setLoadingCoverLetterLocales(false);
+    }
+  };
+
+  const handleGenerateCoverLetter = async (locale: string) => {
+    // The choice has been made; the buttons have nothing left to offer until
+    // the letter is back.
+    setLocalePickerOpen(false);
+
     // Whatever is in state wins, edits included; falling back to a fresh parse
     // only when there is nothing there saves a mandatory trip through Show info.
     const target = vacancy ?? (await readVacancyFromPage());
@@ -197,13 +249,13 @@ export default function App() {
     setStatus(null);
     // The previous letter belongs to the previous request. Keeping it on
     // screen next to a new one in flight would leave it ambiguous which
-    // vacancy it was written for.
+    // vacancy it was written for -- or, now, which language it is in.
     setCoverLetter(null);
     // A draft of the letter being replaced has nothing left to apply to.
     setEditingCoverLetter(false);
 
     try {
-      const result = await requestCoverLetterFromBackground(target);
+      const result = await requestCoverLetterFromBackground(target, locale);
 
       if (result.ok) {
         setCoverLetter(result.coverLetter);
@@ -291,8 +343,12 @@ export default function App() {
       isEditingCoverLetter={isEditingCoverLetter}
       isResolvingVacancy={isResolvingVacancy}
       isLoggingApplication={isLoggingApplication}
+      coverLetterLocales={coverLetterLocales}
+      isLocalePickerOpen={isLocalePickerOpen}
+      isLoadingCoverLetterLocales={isLoadingCoverLetterLocales}
       onClose={() => setIsOpen(false)}
-      onGenerateCoverLetter={() => void handleGenerateCoverLetter()}
+      onToggleCoverLetterLocales={() => void handleToggleCoverLetterLocales()}
+      onGenerateCoverLetter={(locale) => void handleGenerateCoverLetter(locale)}
       onLogApplication={() => void handleLogApplication()}
       onShowInfo={() => void handleShowInfo()}
       onHideInfo={handleHideInfo}

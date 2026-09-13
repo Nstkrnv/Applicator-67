@@ -5,10 +5,13 @@
 
 import {
   GENERATE_COVER_LETTER,
+  LIST_COVER_LETTER_LOCALES,
   LOG_APPLICATION,
   RESOLVE_MISSING_FIELDS,
+  type CoverLetterLocalesResult,
   type CoverLetterResult,
   type GenerateCoverLetterMessage,
+  type ListCoverLetterLocalesMessage,
   type LogApplicationMessage,
   type LogApplicationResult,
   type MissingFieldsResult,
@@ -18,8 +21,9 @@ import type { Vacancy } from '../models/Vacancy';
 
 export async function requestCoverLetterFromBackground(
   vacancy: Vacancy,
+  locale: string,
 ): Promise<CoverLetterResult> {
-  const message: GenerateCoverLetterMessage = { type: GENERATE_COVER_LETTER, vacancy };
+  const message: GenerateCoverLetterMessage = { type: GENERATE_COVER_LETTER, vacancy, locale };
   const result = await send(message);
 
   if (result.failure !== null) {
@@ -27,6 +31,20 @@ export async function requestCoverLetterFromBackground(
   }
 
   return isCoverLetterResult(result.reply)
+    ? result.reply
+    : { ok: false, error: UNEXPECTED_REPLY };
+}
+
+/** The languages the backend currently holds a cover-letter prompt for. */
+export async function requestCoverLetterLocalesFromBackground(): Promise<CoverLetterLocalesResult> {
+  const message: ListCoverLetterLocalesMessage = { type: LIST_COVER_LETTER_LOCALES };
+  const result = await send(message);
+
+  if (result.failure !== null) {
+    return { ok: false, error: result.failure };
+  }
+
+  return isCoverLetterLocalesResult(result.reply)
     ? result.reply
     : { ok: false, error: UNEXPECTED_REPLY };
 }
@@ -79,6 +97,7 @@ async function send(
 
 type ExtensionRequest =
   | GenerateCoverLetterMessage
+  | ListCoverLetterLocalesMessage
   | ResolveMissingFieldsMessage
   | LogApplicationMessage;
 
@@ -94,6 +113,19 @@ function isCoverLetterResult(value: unknown): value is CoverLetterResult {
   return value.ok
     ? typeof (value as { coverLetter?: unknown }).coverLetter === 'string'
     : typeof (value as { error?: unknown }).error === 'string';
+}
+
+function isCoverLetterLocalesResult(value: unknown): value is CoverLetterLocalesResult {
+  if (!isOkFlagged(value)) {
+    return false;
+  }
+
+  if (!value.ok) {
+    return typeof (value as { error?: unknown }).error === 'string';
+  }
+
+  const locales = (value as { locales?: unknown }).locales;
+  return Array.isArray(locales) && locales.every((locale) => typeof locale === 'string');
 }
 
 function isLogApplicationResult(value: unknown): value is LogApplicationResult {

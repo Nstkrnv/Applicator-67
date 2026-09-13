@@ -11,6 +11,7 @@ import {
   BACKEND_BASE_URL,
   BACKEND_TIMEOUT_MS,
   COVER_LETTER_ENDPOINT,
+  COVER_LETTER_LOCALES_ENDPOINT,
   LOG_APPLICATION_ENDPOINT,
   PARSER_ENDPOINT,
 } from '../config/constants';
@@ -26,13 +27,54 @@ export class BackendError extends Error {
 }
 
 /**
- * POST the vacancy to `/cover-letter` and return the generated text.
+ * GET `/cover-letter/locales`: the languages a letter can be asked for.
+ *
+ * The backend discovers these from the prompt files in `config/`, so this is
+ * the only place the extension learns that a language exists. Nothing here
+ * knows what `en` or `ru` mean -- each one is passed straight back to
+ * {@link requestCoverLetter}.
  *
  * @throws {BackendError} if the backend is unreachable, answers with an error
- * status, or returns a body without usable cover-letter text.
+ * status, or returns anything but a non-empty list of names.
  */
-export async function requestCoverLetter(vacancy: Vacancy): Promise<string> {
-  const response = await postJson(COVER_LETTER_ENDPOINT, vacancy);
+export async function requestCoverLetterLocales(): Promise<string[]> {
+  const response = await getJson(COVER_LETTER_LOCALES_ENDPOINT);
+
+  if (!response.ok) {
+    throw new BackendError(await describeFailure(response));
+  }
+
+  const body: unknown = await readJson(response);
+  const locales = (body as { locales?: unknown })?.locales;
+
+  if (!Array.isArray(locales) || !locales.every(isNonEmptyString)) {
+    throw new BackendError('The backend returned an unusable list of cover-letter languages.');
+  }
+
+  if (locales.length === 0) {
+    throw new BackendError(
+      'The backend has no cover-letter prompts configured, so there is no language to write in.',
+    );
+  }
+
+  return locales.map((locale) => locale.trim());
+}
+
+/**
+ * POST the vacancy to `/cover-letter` and return the generated text.
+ *
+ * `locale` picks which prompt the backend writes from, and so which language
+ * the letter comes back in. It travels as a query parameter, leaving the body
+ * as exactly the vacancy: the backend serialises that body into the prompt, and
+ * a locale sitting inside it would reach the model as a vacancy field.
+ *
+ * @throws {BackendError} if the backend is unreachable, answers with an error
+ * status (an unknown locale among them), or returns a body without usable
+ * cover-letter text.
+ */
+export async function requestCoverLetter(vacancy: Vacancy, locale: string): Promise<string> {
+  const url = `${COVER_LETTER_ENDPOINT}?locale=${encodeURIComponent(locale)}`;
+  const response = await postJson(url, vacancy);
 
   if (!response.ok) {
     throw new BackendError(await describeFailure(response));
@@ -148,14 +190,25 @@ function isTextField(field: string): field is VacancyTextField {
   return (VACANCY_TEXT_FIELDS as readonly string[]).includes(field);
 }
 
-async function postJson(url: string, payload: unknown): Promise<Response> {
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== '';
+}
+
+function postJson(url: string, payload: unknown): Promise<Response> {
+  return send(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+function getJson(url: string): Promise<Response> {
+  return send(url, { method: 'GET', headers: { Accept: 'application/json' } });
+}
+
+async function send(url: string, init: RequestInit): Promise<Response> {
   try {
-    return await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
-    });
+    return await fetch(url, { ...init, signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS) });
   } catch (error) {
     // fetch rejects only for transport-level problems -- a wrong status is a
     // resolved response. So this is always "the backend is not there".
