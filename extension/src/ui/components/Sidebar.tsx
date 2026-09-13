@@ -27,6 +27,7 @@ interface SidebarProps {
   isGeneratingCoverLetter: boolean;
   isEditingCoverLetter: boolean;
   isResolvingVacancy: boolean;
+  isLoggingApplication: boolean;
   onClose: () => void;
   onGenerateCoverLetter: () => void;
   onLogApplication: () => void;
@@ -51,6 +52,7 @@ export default function Sidebar({
   isGeneratingCoverLetter,
   isEditingCoverLetter,
   isResolvingVacancy,
+  isLoggingApplication,
   onClose,
   onGenerateCoverLetter,
   onLogApplication,
@@ -86,7 +88,7 @@ export default function Sidebar({
           onClick={onGenerateCoverLetter}
           isLoading={isGeneratingCoverLetter}
         />
-        <LogApplicationButton onClick={onLogApplication} />
+        <LogApplicationButton onClick={onLogApplication} isLoading={isLoggingApplication} />
 
         <div className="jaa-actions-row">
           {/* A second parse while the fallback is in flight would race it. */}

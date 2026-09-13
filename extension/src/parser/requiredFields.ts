@@ -29,6 +29,15 @@ export const LLM_FALLBACK_FIELDS: readonly string[] = REQUIRED_PARSER_FIELDS.fil
 );
 
 /**
+ * What the ledger is keyed on. Mirrors `KEY_FIELDS` in the backend's
+ * `application_duplicate_service`: an application missing either cannot be
+ * matched against what is already logged, nor found again afterwards, so
+ * `/log-application` refuses it with a 422. Checked in the panel too, so that
+ * refusal is not how the user first hears about it.
+ */
+export const LEDGER_KEY_FIELDS: readonly string[] = ['company', 'role'];
+
+/**
  * Which of `requiredFields` the deterministic parse left empty.
  *
  * Anything that is not a parseable text field -- `url` above all -- is dropped

@@ -4,11 +4,16 @@ import { MAX_PAGE_TEXT_CHARS } from '../config/constants';
 import type { Vacancy } from '../models/Vacancy';
 import { mergeLlmFallback } from '../parser/applyLlmFallback';
 import { extractRelevantPageText } from '../parser/PageTextExtractor';
-import { getMissingRequiredFields, LLM_FALLBACK_FIELDS } from '../parser/requiredFields';
+import {
+  getMissingRequiredFields,
+  LEDGER_KEY_FIELDS,
+  LLM_FALLBACK_FIELDS,
+} from '../parser/requiredFields';
 import { shouldUseLlmFallback } from '../parser/shouldUseLlmFallback';
 import { parseVacancy } from '../parser/VacancyParser';
 import { copyText } from '../utils/clipboard';
 import {
+  requestApplicationLogFromBackground,
   requestCoverLetterFromBackground,
   requestMissingFieldsFromBackground,
 } from '../utils/messaging';
@@ -37,6 +42,8 @@ export default function App() {
   const [isEditingCoverLetter, setEditingCoverLetter] = useState(false);
   /** A `/parser` round trip is in flight for the fields the parsers missed. */
   const [isResolvingVacancy, setResolvingVacancy] = useState(false);
+  /** A `/log-application` round trip is in flight. */
+  const [isLoggingApplication, setLoggingApplication] = useState(false);
   /** Page the current vacancy was parsed from, before any manual URL edit. */
   const [parsedFromUrl, setParsedFromUrl] = useState<string | null>(null);
 
@@ -208,6 +215,67 @@ export default function App() {
     }
   };
 
+  const handleLogApplication = async () => {
+    // Same rule as the cover letter: what is in state wins, edits included,
+    // and a fresh parse is only the fallback when nothing has been read yet.
+    let target = vacancy ?? (await readVacancyFromPage());
+    if (target === null) {
+      return;
+    }
+
+    // A vacancy already in state has not necessarily been through the model:
+    // only a fresh parse runs the fallback, so a company the deterministic
+    // parsers missed stays missing until something asks for it. Ask here,
+    // rather than sending a request the backend can only refuse.
+    const missingFields = getMissingRequiredFields(target, [...LLM_FALLBACK_FIELDS]);
+    if (shouldUseLlmFallback(missingFields)) {
+      target = await resolveMissingFields(target, missingFields);
+    }
+
+    // The ledger is keyed on these two and the backend answers 422 without
+    // them. Naming the one that is missing, and where to fill it in, is worth
+    // more than passing that refusal through.
+    const missingKeyFields = getMissingRequiredFields(target, [...LEDGER_KEY_FIELDS]);
+    if (missingKeyFields.length > 0) {
+      showError(
+        `Cannot log this application: ${missingKeyFields.join(' and ')} could not be read from ` +
+          `this page. Fill ${missingKeyFields.length === 1 ? 'it' : 'them'} in under Show info, ` +
+          `then try again.`,
+      );
+      return;
+    }
+
+    setLoggingApplication(true);
+    setStatus(null);
+
+    try {
+      const result = await requestApplicationLogFromBackground({
+        vacancy: target,
+        // The letter as last saved, or null when none was generated. Either
+        // way the application is worth logging.
+        coverLetter,
+        // Taken here rather than in the backend: this is when the user applied,
+        // not when the request happened to arrive.
+        appliedAt: new Date().toISOString(),
+      });
+
+      if (!result.ok) {
+        showError(result.error);
+        return;
+      }
+
+      // The ledger was reached and declined to write a second row. Not a
+      // failure, so it reads as an aside rather than an alert.
+      showInfo(
+        result.duplicate
+          ? 'Application for this company + role already exists.'
+          : 'Application logged successfully.',
+      );
+    } finally {
+      setLoggingApplication(false);
+    }
+  };
+
   if (!isOpen) {
     return null;
   }
@@ -222,9 +290,10 @@ export default function App() {
       isGeneratingCoverLetter={isGeneratingCoverLetter}
       isEditingCoverLetter={isEditingCoverLetter}
       isResolvingVacancy={isResolvingVacancy}
+      isLoggingApplication={isLoggingApplication}
       onClose={() => setIsOpen(false)}
       onGenerateCoverLetter={() => void handleGenerateCoverLetter()}
-      onLogApplication={() => showInfo('Application logging is not wired up yet.')}
+      onLogApplication={() => void handleLogApplication()}
       onShowInfo={() => void handleShowInfo()}
       onHideInfo={handleHideInfo}
       onEditVacancy={() => setEditingVacancy(true)}

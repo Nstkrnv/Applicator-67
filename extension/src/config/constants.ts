@@ -16,6 +16,8 @@ export const COVER_LETTER_ENDPOINT = `${BACKEND_BASE_URL}/cover-letter`;
 
 export const PARSER_ENDPOINT = `${BACKEND_BASE_URL}/parser`;
 
+export const LOG_APPLICATION_ENDPOINT = `${BACKEND_BASE_URL}/log-application`;
+
 /**
  * Cap on the page text sent to the fallback parser. A vacancy page can carry
  * hundreds of kilobytes of navigation and boilerplate, and all of it would

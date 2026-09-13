@@ -35,10 +35,30 @@ export interface ResolveMissingFieldsMessage {
   missingFields: string[];
 }
 
+/**
+ * Panel -> service worker: write this application into the ledger.
+ *
+ * Everything the row is built from travels here, already as the panel has it:
+ * the vacancy including any hand-edits, the cover letter as last saved, and the
+ * moment the button was pressed rather than the moment the backend got round
+ * to it.
+ */
+export const LOG_APPLICATION = 'jaa/log-application';
+
+export interface LogApplicationMessage {
+  type: typeof LOG_APPLICATION;
+  vacancy: Vacancy;
+  /** `null` when no letter was generated; the application is still loggable. */
+  coverLetter: string | null;
+  /** ISO 8601, from the panel's clock. */
+  appliedAt: string;
+}
+
 export type ExtensionMessage =
   | TogglePanelMessage
   | GenerateCoverLetterMessage
-  | ResolveMissingFieldsMessage;
+  | ResolveMissingFieldsMessage
+  | LogApplicationMessage;
 
 /**
  * Reply to {@link GenerateCoverLetterMessage}.
@@ -57,4 +77,15 @@ export type CoverLetterResult =
  */
 export type MissingFieldsResult =
   | { ok: true; fields: Partial<Vacancy> }
+  | { ok: false; error: string };
+
+/**
+ * Reply to {@link LogApplicationMessage}.
+ *
+ * `ok` is whether the backend answered at all; `logged` and `duplicate` are
+ * what it answered. A duplicate is `ok: true, logged: false` -- the ledger was
+ * reached and it declined to write a second row, which is not a failure.
+ */
+export type LogApplicationResult =
+  | { ok: true; logged: boolean; duplicate: boolean; row: number | null }
   | { ok: false; error: string };

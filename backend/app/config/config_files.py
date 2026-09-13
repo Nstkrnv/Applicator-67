@@ -8,7 +8,7 @@ takes effect without restarting the server.
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from app.config.settings import get_settings
 
@@ -111,3 +111,101 @@ def load_required_parser_fields() -> list[str]:
         )
 
     return fields
+
+
+def load_log_fields() -> list[str]:
+    """The ledger's columns, in the order they are written.
+
+    This list is the whole definition of the sheet's shape: the row built for
+    an application has one cell per entry here, in this order, and nothing in
+    the code names a column. Adding one is an edit to this file alone --
+    provided the name is one an application actually carries, which
+    ``application_service.log_columns`` is what checks.
+    """
+    fields = read_json("LOG_FIELDS")
+
+    if not isinstance(fields, list) or not all(isinstance(field, str) for field in fields):
+        raise ConfigFileError("LOG_FIELDS must contain a JSON array of strings.")
+
+    if not fields:
+        raise ConfigFileError(f"LOG_FIELDS ({path_for('LOG_FIELDS')}) is empty.")
+
+    repeated = sorted({field for field in fields if fields.count(field) > 1})
+    if repeated:
+        raise ConfigFileError(
+            f"LOG_FIELDS ({path_for('LOG_FIELDS')}) lists {repeated} more than once; "
+            f"each column is written exactly once."
+        )
+
+    return fields
+
+
+class GoogleSheetsTarget(NamedTuple):
+    """Which spreadsheet, and which worksheet inside it, the ledger lives in."""
+
+    spreadsheet_id: str
+    worksheet_name: str
+
+
+def load_google_sheets_target() -> GoogleSheetsTarget:
+    """Where to write, from the file ``GOOGLE_SHEETS_CONFIG`` points at."""
+    config = read_json("GOOGLE_SHEETS_CONFIG")
+
+    if not isinstance(config, dict):
+        raise ConfigFileError("GOOGLE_SHEETS_CONFIG must contain a JSON object.")
+
+    target = GoogleSheetsTarget(
+        spreadsheet_id=str(config.get("spreadsheetId") or "").strip(),
+        worksheet_name=str(config.get("worksheetName") or "").strip(),
+    )
+
+    blank = [
+        key
+        for key, value in (
+            ("spreadsheetId", target.spreadsheet_id),
+            ("worksheetName", target.worksheet_name),
+        )
+        if not value
+    ]
+    if blank:
+        raise ConfigFileError(
+            f"GOOGLE_SHEETS_CONFIG ({path_for('GOOGLE_SHEETS_CONFIG')}) leaves {blank} blank."
+        )
+
+    return target
+
+
+def load_google_credentials() -> dict[str, Any]:
+    """The service-account key, exactly as Google issued it.
+
+    Read here and handed straight to the signer. Nothing in this file, and
+    nothing downstream of it, logs the contents -- ``private_key`` is in there.
+    """
+    raw = read_text("GOOGLE_CREDENTIALS_PATH").strip()
+
+    if not raw:
+        raise ConfigFileError(
+            f"GOOGLE_CREDENTIALS_PATH ({path_for('GOOGLE_CREDENTIALS_PATH')}) is empty. "
+            f"Create a service account in the Google Cloud console, download its JSON key "
+            f"into that file, and share the spreadsheet with the account's email address."
+        )
+
+    try:
+        credentials = json.loads(raw)
+    except json.JSONDecodeError as error:
+        raise ConfigFileError(
+            f"GOOGLE_CREDENTIALS_PATH ({path_for('GOOGLE_CREDENTIALS_PATH')}) is not valid JSON: "
+            f"{error}"
+        ) from error
+
+    if not isinstance(credentials, dict):
+        raise ConfigFileError("GOOGLE_CREDENTIALS_PATH must contain a JSON object.")
+
+    absent = [key for key in ("client_email", "private_key", "token_uri") if not credentials.get(key)]
+    if absent:
+        raise ConfigFileError(
+            f"GOOGLE_CREDENTIALS_PATH ({path_for('GOOGLE_CREDENTIALS_PATH')}) is missing {absent}. "
+            f"It should be the service-account key file, not an OAuth client secret."
+        )
+
+    return credentials

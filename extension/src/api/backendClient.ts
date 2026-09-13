@@ -11,10 +11,11 @@ import {
   BACKEND_BASE_URL,
   BACKEND_TIMEOUT_MS,
   COVER_LETTER_ENDPOINT,
+  LOG_APPLICATION_ENDPOINT,
   PARSER_ENDPOINT,
 } from '../config/constants';
 import { VACANCY_TEXT_FIELDS, type Vacancy, type VacancyTextField } from '../models/Vacancy';
-import type { ResolveMissingFieldsMessage } from '../models/messages';
+import type { LogApplicationMessage, ResolveMissingFieldsMessage } from '../models/messages';
 
 /** A failure the panel can show verbatim: every message here is user-facing. */
 export class BackendError extends Error {
@@ -93,6 +94,54 @@ export async function requestMissingFields(
   }
 
   return resolved;
+}
+
+/** What the ledger did with an application. */
+export interface ApplicationLogOutcome {
+  logged: boolean;
+  duplicate: boolean;
+  /** Where it sits in the worksheet: the row just written, or the one that already held it. */
+  row: number | null;
+}
+
+/**
+ * POST the application to `/log-application`.
+ *
+ * A duplicate is a normal answer, not a failure: it comes back with
+ * `duplicate: true` and nothing written. Only an unreachable or unhappy
+ * backend throws.
+ *
+ * @throws {BackendError} if the backend is unreachable, answers with an error
+ * status, or returns a body that does not say what it did.
+ */
+export async function requestApplicationLog(
+  request: Omit<LogApplicationMessage, 'type'>,
+): Promise<ApplicationLogOutcome> {
+  const response = await postJson(LOG_APPLICATION_ENDPOINT, {
+    // The vacancy as the panel has it, hand-edits included.
+    ...request.vacancy,
+    coverLetter: request.coverLetter,
+    appliedAt: request.appliedAt,
+  });
+
+  if (!response.ok) {
+    throw new BackendError(await describeFailure(response));
+  }
+
+  const body: unknown = await readJson(response);
+  const answer = body as { logged?: unknown; duplicate?: unknown; row?: unknown };
+
+  // Both flags have to be there. Guessing at a missing one would mean telling
+  // the user an application was logged on the strength of a silent response.
+  if (typeof answer?.logged !== 'boolean' || typeof answer?.duplicate !== 'boolean') {
+    throw new BackendError('The backend did not say whether the application was logged.');
+  }
+
+  return {
+    logged: answer.logged,
+    duplicate: answer.duplicate,
+    row: typeof answer.row === 'number' ? answer.row : null,
+  };
 }
 
 function isTextField(field: string): field is VacancyTextField {

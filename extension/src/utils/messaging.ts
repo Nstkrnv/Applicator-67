@@ -5,9 +5,12 @@
 
 import {
   GENERATE_COVER_LETTER,
+  LOG_APPLICATION,
   RESOLVE_MISSING_FIELDS,
   type CoverLetterResult,
   type GenerateCoverLetterMessage,
+  type LogApplicationMessage,
+  type LogApplicationResult,
   type MissingFieldsResult,
   type ResolveMissingFieldsMessage,
 } from '../models/messages';
@@ -43,6 +46,21 @@ export async function requestMissingFieldsFromBackground(
     : { ok: false, error: UNEXPECTED_REPLY };
 }
 
+export async function requestApplicationLogFromBackground(
+  request: Omit<LogApplicationMessage, 'type'>,
+): Promise<LogApplicationResult> {
+  const message: LogApplicationMessage = { type: LOG_APPLICATION, ...request };
+  const result = await send(message);
+
+  if (result.failure !== null) {
+    return { ok: false, error: result.failure };
+  }
+
+  return isLogApplicationResult(result.reply)
+    ? result.reply
+    : { ok: false, error: UNEXPECTED_REPLY };
+}
+
 const WORKER_SILENT =
   'The extension background worker did not respond. Reload the page and try again.';
 const UNEXPECTED_REPLY = 'The extension background worker sent an unexpected reply.';
@@ -59,7 +77,10 @@ async function send(
   }
 }
 
-type ExtensionRequest = GenerateCoverLetterMessage | ResolveMissingFieldsMessage;
+type ExtensionRequest =
+  | GenerateCoverLetterMessage
+  | ResolveMissingFieldsMessage
+  | LogApplicationMessage;
 
 function isOkFlagged(value: unknown): value is { ok: boolean } {
   return typeof value === 'object' && value !== null && 'ok' in value;
@@ -73,6 +94,19 @@ function isCoverLetterResult(value: unknown): value is CoverLetterResult {
   return value.ok
     ? typeof (value as { coverLetter?: unknown }).coverLetter === 'string'
     : typeof (value as { error?: unknown }).error === 'string';
+}
+
+function isLogApplicationResult(value: unknown): value is LogApplicationResult {
+  if (!isOkFlagged(value)) {
+    return false;
+  }
+
+  if (!value.ok) {
+    return typeof (value as { error?: unknown }).error === 'string';
+  }
+
+  const outcome = value as { logged?: unknown; duplicate?: unknown };
+  return typeof outcome.logged === 'boolean' && typeof outcome.duplicate === 'boolean';
 }
 
 function isMissingFieldsResult(value: unknown): value is MissingFieldsResult {

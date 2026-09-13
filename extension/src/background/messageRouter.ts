@@ -5,14 +5,21 @@
  * every backend round trip arrives here as a message and leaves as a result.
  */
 
-import { requestCoverLetter, requestMissingFields } from '../api/backendClient';
+import {
+  requestApplicationLog,
+  requestCoverLetter,
+  requestMissingFields,
+} from '../api/backendClient';
 import { LOG_PREFIX } from '../config/constants';
 import type { Vacancy } from '../models/Vacancy';
 import {
   GENERATE_COVER_LETTER,
+  LOG_APPLICATION,
   RESOLVE_MISSING_FIELDS,
   type CoverLetterResult,
   type ExtensionMessage,
+  type LogApplicationMessage,
+  type LogApplicationResult,
   type MissingFieldsResult,
   type ResolveMissingFieldsMessage,
 } from '../models/messages';
@@ -27,6 +34,10 @@ export function registerMessageRouter(): void {
 
       case RESOLVE_MISSING_FIELDS:
         void resolveMissingFields(message).then(sendResponse);
+        return true;
+
+      case LOG_APPLICATION:
+        void logApplication(message).then(sendResponse);
         return true;
 
       default:
@@ -53,6 +64,17 @@ async function resolveMissingFields(
     return { ok: true, fields: await requestMissingFields(message) };
   } catch (error) {
     console.warn(`${LOG_PREFIX} parser fallback failed:`, error);
+    return { ok: false, error: describeError(error) };
+  }
+}
+
+async function logApplication(message: LogApplicationMessage): Promise<LogApplicationResult> {
+  try {
+    // A duplicate arrives here as a normal outcome, so it travels back as
+    // `ok: true` and is the panel's to phrase.
+    return { ok: true, ...(await requestApplicationLog(message)) };
+  } catch (error) {
+    console.warn(`${LOG_PREFIX} log application failed:`, error);
     return { ok: false, error: describeError(error) };
   }
 }
