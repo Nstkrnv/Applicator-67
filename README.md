@@ -495,6 +495,79 @@ pip install -r requirements-dev.txt
 
 They stub the LLM call, so they need no key and cost nothing.
 
+## Daily vacancy search
+
+[backend/app/vacancy_search/](backend/app/vacancy_search/) is a separate job,
+independent of the API server. It reads the sources listed in the file
+`VACANCY_SOURCES` points at, skips the vacancies earlier runs already judged,
+drops those that miss the required keywords, and asks the LLM how well each
+remaining one fits the CV in `CANDIDATE_PROFILE`. Every vacancy above
+`VACANCY_MATCH_THRESHOLD` (50 unless overridden, strictly above) is printed and
+appended as one JSON line to the file `VACANCY_MATCHES` points at.
+
+```bash
+cd backend
+.venv/Scripts/python -m app.vacancy_search run        # search once, now
+.venv/Scripts/python -m app.vacancy_search schedule   # every day at VACANCY_SEARCH_TIME (09:00)
+```
+
+`schedule` is a long-running process and does nothing while the machine sleeps
+or the process is stopped. To survive reboots, register `run` with Windows Task
+Scheduler instead:
+
+```powershell
+schtasks /Create /TN "Applicator vacancy search" /SC DAILY /ST 09:00 `
+  /TR "cmd /c cd /d C:\personal\applicator\backend && .venv\Scripts\python -m app.vacancy_search run >> ..\config\vacancy-search.log 2>&1"
+```
+
+### Keys in `config/.env`
+
+| Key | Points at |
+| --- | --- |
+| `VACANCY_SOURCES` | Resources file, e.g. `vacancy-sources.json` |
+| `VACANCY_SEARCH_STATE` | State file the job creates and keeps, e.g. `vacancy-search-state.json` |
+| `VACANCY_MATCHES` | Output file the job appends to, e.g. `vacancy-matches.jsonl` |
+| `LINKEDIN_LI_AT` | Value of the `li_at` cookie of a logged-in LinkedIn session |
+| `LINKEDIN_JSESSIONID` | Value of the `JSESSIONID` cookie of the same session |
+
+`VACANCY_MATCH_THRESHOLD` and `VACANCY_SEARCH_TIME` are optional overrides.
+
+### The resources file
+
+```json
+{
+  "requiredKeywords": [["java"], ["remote", "удалён", "удален", "дистанцион", "TELECOMMUTE"]],
+  "requestDelaySeconds": 1.0,
+  "sources": [
+    { "name": "hirehi", "type": "hirehi", "url": "https://hirehi.ru/?...&search=java", "maxPages": 3 },
+    { "name": "habr-career", "type": "habr", "url": "https://career.habr.com/vacancies?q=java&type=all", "maxPages": 4 },
+    { "name": "linkedin-posts-en", "type": "linkedin_posts", "keywords": "hiring java developer remote",
+      "datePosted": "past-24h", "maxResults": 30, "queryId": "voyagerSearchDashClusters.<hash>" }
+  ]
+}
+```
+
+`requiredKeywords` reads as AND of ORs: every group needs at least one of its
+words somewhere in the vacancy, case-insensitively. Each source takes
+`"enabled": false` to switch it off.
+
+| Type | How it is read |
+| --- | --- |
+| `hirehi` | The search page as configured, then `&page=2`, `&page=3`; each vacancy page's JSON-LD for the description |
+| `habr` | `/api/frontend/vacancies` with the configured URL's query; each vacancy page's JSON-LD for the description |
+| `linkedin_posts` | LinkedIn's internal search API, logged in with the two cookies above |
+
+LinkedIn has no public API for posts. The `linkedin_posts` source uses the
+website's own undocumented endpoint, which is against LinkedIn's User Agreement
+and can get the account restricted; keep `maxResults` low. `queryId` changes
+when LinkedIn redeploys: on HTTP 400 or 404, copy the current
+`voyagerSearchDashClusters.<hash>` from a content search request in the
+browser's dev tools. On 401, 403 or a redirect, the cookies have expired.
+
+Each vacancy is judged once. Its key is stored in the state file whether it
+matched or not, so later runs only pay for new ones; a vacancy whose page or LLM
+call failed is retried on the next run.
+
 ## Design notes
 
 - **Toolbar-triggered UI.** The manifest declares no `default_popup`, so

@@ -54,10 +54,29 @@ class Settings(BaseSettings):
     #: file, but resolved the same way: absolute as written, relative to config/.
     COVER_LETTERS_DIR: str = ""
 
+    # --- Vacancy search (app.vacancy_search). File names, resolved like the rest. ---
+    #: The list of sites and LinkedIn queries to search.
+    VACANCY_SOURCES: str = ""
+    #: JSON file the job keeps between runs: which vacancies it has already judged.
+    VACANCY_SEARCH_STATE: str = ""
+    #: JSON Lines file every match above the threshold is appended to.
+    VACANCY_MATCHES: str = ""
+
+    # --- LinkedIn session, for the linkedin_posts source only. ---
+    #: Value of the ``li_at`` cookie of a logged-in LinkedIn session.
+    LINKEDIN_LI_AT: str = ""
+    #: Value of the ``JSESSIONID`` cookie of the same session (``ajax:...``).
+    LINKEDIN_JSESSIONID: str = ""
+
     # --- Tuning. Absent from config-templates/.env; add a key to override. ---
     LLM_TIMEOUT_SECONDS: float = 60.0
     LLM_TEMPERATURE: float = 0.7
     LLM_MAX_TOKENS: int = 600
+
+    #: A vacancy is reported when its CV match is strictly above this percentage.
+    VACANCY_MATCH_THRESHOLD: int = 50
+    #: Local time of day the scheduled search runs, as HH:MM.
+    VACANCY_SEARCH_TIME: str = "09:00"
 
     config_dir: Path = CONFIG_DIR
 
