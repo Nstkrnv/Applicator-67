@@ -11,6 +11,25 @@ class CoverLetterResponse(BaseModel):
     cover_letter: str = Field(alias="coverLetter")
 
 
+class CoverLetterPdfRequest(BaseModel):
+    """A PDF the extension rendered, to be saved into ``COVER_LETTERS_DIR``."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    #: The vacancy's role, which names the file. ``None`` when it was not parsed.
+    role: str | None = None
+    pdf_base64: str = Field(alias="pdfBase64", min_length=1)
+
+
+class CoverLetterPdfResponse(BaseModel):
+    """Where the PDF ended up, after any ``_1``/``_2`` suffix was added."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    path: str
+    file_name: str = Field(alias="fileName")
+
+
 class CoverLetterLocalesResponse(BaseModel):
     """The locales ``config/`` currently holds a prompt for, sorted.
 

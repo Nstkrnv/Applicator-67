@@ -17,8 +17,9 @@ import {
   requestCoverLetterFromBackground,
   requestCoverLetterLocalesFromBackground,
   requestMissingFieldsFromBackground,
+  saveCoverLetterPdfInBackground,
 } from '../utils/messaging';
-import { downloadCoverLetterPdf } from '../utils/pdf';
+import { buildCoverLetterPdfBase64 } from '../utils/pdf';
 import { subscribeToToggle } from '../utils/panelBus';
 import Sidebar, { type PanelStatus } from './components/Sidebar';
 
@@ -55,6 +56,11 @@ export default function App() {
   const [isResolvingVacancy, setResolvingVacancy] = useState(false);
   /** A `/log-application` round trip is in flight. */
   const [isLoggingApplication, setLoggingApplication] = useState(false);
+  /**
+   * A `/cover-letter/pdf` round trip is in flight. A second click meanwhile
+   * would save a second copy under `_1`, so it is ignored.
+   */
+  const [isSavingCoverLetterPdf, setSavingCoverLetterPdf] = useState(false);
   /** Page the current vacancy was parsed from, before any manual URL edit. */
   const [parsedFromUrl, setParsedFromUrl] = useState<string | null>(null);
 
@@ -184,15 +190,36 @@ export default function App() {
     }
   };
 
-  const handleDownloadCoverLetterPdf = () => {
-    if (coverLetter === null) {
+  const handleDownloadCoverLetterPdf = async () => {
+    if (coverLetter === null || isSavingCoverLetterPdf) {
       return;
     }
 
+    let pdfBase64: string;
     try {
-      downloadCoverLetterPdf(coverLetter, vacancy?.company ?? null, vacancy?.role ?? null);
+      pdfBase64 = buildCoverLetterPdfBase64(coverLetter);
     } catch (error) {
       showError(`Could not create the PDF: ${describeError(error)}`);
+      return;
+    }
+
+    setSavingCoverLetterPdf(true);
+    setStatus(null);
+
+    try {
+      // The backend names the file after the role and picks the folder.
+      const result = await saveCoverLetterPdfInBackground({
+        role: vacancy?.role ?? null,
+        pdfBase64,
+      });
+
+      if (result.ok) {
+        showInfo(`Cover letter saved to ${result.path}`);
+      } else {
+        showError(result.error);
+      }
+    } finally {
+      setSavingCoverLetterPdf(false);
     }
   };
 
@@ -361,7 +388,8 @@ export default function App() {
       // touched, so the last saved text is what comes back.
       onCancelCoverLetterEdit={() => setEditingCoverLetter(false)}
       onCopyCoverLetter={() => void handleCopyCoverLetter()}
-      onDownloadCoverLetterPdf={handleDownloadCoverLetterPdf}
+      onDownloadCoverLetterPdf={() => void handleDownloadCoverLetterPdf()}
+      isSavingCoverLetterPdf={isSavingCoverLetterPdf}
     />
   );
 }

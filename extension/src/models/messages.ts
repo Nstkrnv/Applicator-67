@@ -74,12 +74,33 @@ export interface LogApplicationMessage {
   appliedAt: string;
 }
 
+/**
+ * Panel -> service worker: save this rendered PDF into the backend's letters
+ * folder. The backend names it `Korneva_<role>.pdf`, adding `_1`, `_2`, ... when
+ * that name is taken.
+ */
+export const SAVE_COVER_LETTER_PDF = 'jaa/save-cover-letter-pdf';
+
+export interface SaveCoverLetterPdfMessage {
+  type: typeof SAVE_COVER_LETTER_PDF;
+  /** The vacancy's role, which names the file; `null` when it was not parsed. */
+  role: string | null;
+  /** The PDF bytes, base64-encoded so they survive the message channel. */
+  pdfBase64: string;
+}
+
 export type ExtensionMessage =
   | TogglePanelMessage
   | GenerateCoverLetterMessage
   | ListCoverLetterLocalesMessage
   | ResolveMissingFieldsMessage
-  | LogApplicationMessage;
+  | LogApplicationMessage
+  | SaveCoverLetterPdfMessage;
+
+/** Reply to {@link SaveCoverLetterPdfMessage}: where the file was written. */
+export type SaveCoverLetterPdfResult =
+  | { ok: true; path: string; fileName: string }
+  | { ok: false; error: string };
 
 /**
  * Reply to {@link GenerateCoverLetterMessage}.

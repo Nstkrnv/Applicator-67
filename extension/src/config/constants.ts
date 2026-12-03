@@ -21,6 +21,13 @@ export const COVER_LETTER_ENDPOINT = `${BACKEND_BASE_URL}/cover-letter`;
  */
 export const COVER_LETTER_LOCALES_ENDPOINT = `${BACKEND_BASE_URL}/cover-letter/locales`;
 
+/**
+ * Saves a rendered cover-letter PDF into the folder `COVER_LETTERS_DIR` names in
+ * the backend's `config/.env`. The browser can only download into its own
+ * Downloads folder, so the file is written by the backend instead.
+ */
+export const COVER_LETTER_PDF_ENDPOINT = `${BACKEND_BASE_URL}/cover-letter/pdf`;
+
 export const PARSER_ENDPOINT = `${BACKEND_BASE_URL}/parser`;
 
 export const LOG_APPLICATION_ENDPOINT = `${BACKEND_BASE_URL}/log-application`;

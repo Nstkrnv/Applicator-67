@@ -163,7 +163,7 @@ def test_discovery_skips_what_is_not_a_language(prompts):
             "cover-letter-prompt.en.bak": "yesterday's EN rules",
             "cover-letter-prompt.ru.swp": "\0",
             # Named nothing like the pattern.
-            "candidate-profile.json": "{}",
+            "candidate-profile_old.json": "{}",
         }
     )
     (directory / "cover-letter-prompt.archive").mkdir()
@@ -178,7 +178,7 @@ def test_a_hyphenated_language_tag_is_a_locale(prompts):
 
 
 def test_no_prompt_files_at_all_names_the_pattern(prompts):
-    prompts({"candidate-profile.json": "{}"})
+    prompts({"candidate-profile_old.json": "{}"})
 
     with pytest.raises(ConfigFileError) as raised:
         available_cover_letter_locales()

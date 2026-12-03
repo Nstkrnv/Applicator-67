@@ -8,6 +8,7 @@ import {
   LIST_COVER_LETTER_LOCALES,
   LOG_APPLICATION,
   RESOLVE_MISSING_FIELDS,
+  SAVE_COVER_LETTER_PDF,
   type CoverLetterLocalesResult,
   type CoverLetterResult,
   type GenerateCoverLetterMessage,
@@ -16,6 +17,8 @@ import {
   type LogApplicationResult,
   type MissingFieldsResult,
   type ResolveMissingFieldsMessage,
+  type SaveCoverLetterPdfMessage,
+  type SaveCoverLetterPdfResult,
 } from '../models/messages';
 import type { Vacancy } from '../models/Vacancy';
 
@@ -79,6 +82,22 @@ export async function requestApplicationLogFromBackground(
     : { ok: false, error: UNEXPECTED_REPLY };
 }
 
+/** Hand the rendered PDF to the backend, which saves it into its letters folder. */
+export async function saveCoverLetterPdfInBackground(
+  request: Omit<SaveCoverLetterPdfMessage, 'type'>,
+): Promise<SaveCoverLetterPdfResult> {
+  const message: SaveCoverLetterPdfMessage = { type: SAVE_COVER_LETTER_PDF, ...request };
+  const result = await send(message);
+
+  if (result.failure !== null) {
+    return { ok: false, error: result.failure };
+  }
+
+  return isSaveCoverLetterPdfResult(result.reply)
+    ? result.reply
+    : { ok: false, error: UNEXPECTED_REPLY };
+}
+
 const WORKER_SILENT =
   'The extension background worker did not respond. Reload the page and try again.';
 const UNEXPECTED_REPLY = 'The extension background worker sent an unexpected reply.';
@@ -99,7 +118,8 @@ type ExtensionRequest =
   | GenerateCoverLetterMessage
   | ListCoverLetterLocalesMessage
   | ResolveMissingFieldsMessage
-  | LogApplicationMessage;
+  | LogApplicationMessage
+  | SaveCoverLetterPdfMessage;
 
 function isOkFlagged(value: unknown): value is { ok: boolean } {
   return typeof value === 'object' && value !== null && 'ok' in value;
@@ -139,6 +159,19 @@ function isLogApplicationResult(value: unknown): value is LogApplicationResult {
 
   const outcome = value as { logged?: unknown; duplicate?: unknown };
   return typeof outcome.logged === 'boolean' && typeof outcome.duplicate === 'boolean';
+}
+
+function isSaveCoverLetterPdfResult(value: unknown): value is SaveCoverLetterPdfResult {
+  if (!isOkFlagged(value)) {
+    return false;
+  }
+
+  if (!value.ok) {
+    return typeof (value as { error?: unknown }).error === 'string';
+  }
+
+  const saved = value as { path?: unknown; fileName?: unknown };
+  return typeof saved.path === 'string' && typeof saved.fileName === 'string';
 }
 
 function isMissingFieldsResult(value: unknown): value is MissingFieldsResult {

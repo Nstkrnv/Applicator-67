@@ -1,4 +1,7 @@
-"""``POST /cover-letter`` and ``GET /cover-letter/locales``."""
+"""``POST /cover-letter``, ``GET /cover-letter/locales`` and ``POST /cover-letter/pdf``."""
+
+import base64
+import binascii
 
 from fastapi import APIRouter, HTTPException, Query, status
 
@@ -8,11 +11,51 @@ from app.config.config_files import (
     UnknownLocaleError,
     available_cover_letter_locales,
 )
-from app.schemas.cover_letter import CoverLetterLocalesResponse, CoverLetterResponse
+from app.schemas.cover_letter import (
+    CoverLetterLocalesResponse,
+    CoverLetterPdfRequest,
+    CoverLetterPdfResponse,
+    CoverLetterResponse,
+)
 from app.schemas.vacancy import Vacancy
+from app.services.cover_letter_file_service import CoverLetterFileError, save_cover_letter_pdf
 from app.services.cover_letter_service import generate_cover_letter
 
 router = APIRouter(tags=["cover-letter"])
+
+
+@router.post("/cover-letter/pdf", response_model=CoverLetterPdfResponse)
+async def save_cover_letter_pdf_file(request: CoverLetterPdfRequest) -> CoverLetterPdfResponse:
+    """Save the rendered PDF as ``Korneva_<role>.pdf`` in ``COVER_LETTERS_DIR``.
+
+    The browser can only download into its own Downloads folder, so the file is
+    written here instead. A name already taken gets ``_1``, ``_2``, ... appended.
+    """
+    try:
+        pdf = base64.b64decode(request.pdf_base64, validate=True)
+    except (binascii.Error, ValueError) as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="The cover-letter PDF was not valid base64.",
+        ) from error
+
+    try:
+        path = save_cover_letter_pdf(pdf, request.role)
+    except CoverLetterFileError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
+        ) from error
+    except ConfigFileError as error:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(error)
+        ) from error
+    except OSError as error:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Could not save the cover-letter PDF: {error}",
+        ) from error
+
+    return CoverLetterPdfResponse(path=str(path), file_name=path.name)
 
 
 @router.get("/cover-letter/locales", response_model=CoverLetterLocalesResponse)

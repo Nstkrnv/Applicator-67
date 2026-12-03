@@ -6,6 +6,7 @@ interface CoverLetterViewProps {
   coverLetter: string;
   onCopy: () => void;
   onDownloadPdf: () => void;
+  isSavingPdf: boolean;
   onEdit: () => void;
 }
 
@@ -19,6 +20,7 @@ export default function CoverLetterView({
   coverLetter,
   onCopy,
   onDownloadPdf,
+  isSavingPdf,
   onEdit,
 }: CoverLetterViewProps) {
   return (
@@ -29,7 +31,7 @@ export default function CoverLetterView({
             copied and what lands in the PDF. */}
         <div className="jaa-cover-letter__actions">
           <CopyCoverLetterButton onClick={onCopy} />
-          <DownloadCoverLetterPdfButton onClick={onDownloadPdf} />
+          <DownloadCoverLetterPdfButton onClick={onDownloadPdf} disabled={isSavingPdf} />
           <EditCoverLetterButton onClick={onEdit} />
         </div>
       </div>

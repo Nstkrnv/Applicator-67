@@ -50,6 +50,10 @@ class Settings(BaseSettings):
     GOOGLE_CREDENTIALS_PATH: str = ""
     GOOGLE_SHEETS_CONFIG: str = ""
 
+    #: Folder the cover-letter PDFs are saved into. A directory rather than a
+    #: file, but resolved the same way: absolute as written, relative to config/.
+    COVER_LETTERS_DIR: str = ""
+
     # --- Tuning. Absent from config-templates/.env; add a key to override. ---
     LLM_TIMEOUT_SECONDS: float = 60.0
     LLM_TEMPERATURE: float = 0.7

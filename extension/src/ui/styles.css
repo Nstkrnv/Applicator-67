@@ -222,8 +222,11 @@
 
 /* Taller than the vacancy fields: a whole letter is edited in one go. */
 .jaa-cover-letter__textarea {
-  min-height: 200px;
-  max-height: 360px;
+  /* Twice the original 200px/360px, so a whole letter fits while editing.
+     The vh cap keeps Save/Cancel reachable on short screens; the panel
+     itself is limited to the viewport height. */
+  min-height: min(400px, 60vh);
+  max-height: min(720px, 75vh);
 }
 
 .jaa-cover-letter__text {

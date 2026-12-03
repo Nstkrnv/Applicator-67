@@ -9,6 +9,7 @@ import {
   requestApplicationLog,
   requestCoverLetter,
   requestCoverLetterLocales,
+  requestCoverLetterPdfSave,
   requestMissingFields,
 } from '../api/backendClient';
 import { LOG_PREFIX } from '../config/constants';
@@ -18,6 +19,7 @@ import {
   LIST_COVER_LETTER_LOCALES,
   LOG_APPLICATION,
   RESOLVE_MISSING_FIELDS,
+  SAVE_COVER_LETTER_PDF,
   type CoverLetterLocalesResult,
   type CoverLetterResult,
   type ExtensionMessage,
@@ -25,6 +27,8 @@ import {
   type LogApplicationResult,
   type MissingFieldsResult,
   type ResolveMissingFieldsMessage,
+  type SaveCoverLetterPdfMessage,
+  type SaveCoverLetterPdfResult,
 } from '../models/messages';
 
 export function registerMessageRouter(): void {
@@ -45,6 +49,10 @@ export function registerMessageRouter(): void {
 
       case LOG_APPLICATION:
         void logApplication(message).then(sendResponse);
+        return true;
+
+      case SAVE_COVER_LETTER_PDF:
+        void saveCoverLetterPdf(message).then(sendResponse);
         return true;
 
       default:
@@ -91,6 +99,17 @@ async function logApplication(message: LogApplicationMessage): Promise<LogApplic
     return { ok: true, ...(await requestApplicationLog(message)) };
   } catch (error) {
     console.warn(`${LOG_PREFIX} log application failed:`, error);
+    return { ok: false, error: describeError(error) };
+  }
+}
+
+async function saveCoverLetterPdf(
+  message: SaveCoverLetterPdfMessage,
+): Promise<SaveCoverLetterPdfResult> {
+  try {
+    return { ok: true, ...(await requestCoverLetterPdfSave(message)) };
+  } catch (error) {
+    console.warn(`${LOG_PREFIX} saving the cover-letter PDF failed:`, error);
     return { ok: false, error: describeError(error) };
   }
 }

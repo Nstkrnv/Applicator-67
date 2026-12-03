@@ -47,6 +47,8 @@ interface SidebarProps {
   onCancelCoverLetterEdit: () => void;
   onCopyCoverLetter: () => void;
   onDownloadCoverLetterPdf: () => void;
+  /** The PDF is on its way to the backend; the button is disabled meanwhile. */
+  isSavingCoverLetterPdf: boolean;
 }
 
 export default function Sidebar({
@@ -76,6 +78,7 @@ export default function Sidebar({
   onCancelCoverLetterEdit,
   onCopyCoverLetter,
   onDownloadCoverLetterPdf,
+  isSavingCoverLetterPdf,
 }: SidebarProps) {
   const showsVacancy = isVacancyVisible && vacancy !== null;
 
@@ -146,6 +149,7 @@ export default function Sidebar({
             coverLetter={coverLetter}
             onCopy={onCopyCoverLetter}
             onDownloadPdf={onDownloadCoverLetterPdf}
+            isSavingPdf={isSavingCoverLetterPdf}
             onEdit={onEditCoverLetter}
           />
         ))}

@@ -12,11 +12,16 @@ import {
   BACKEND_TIMEOUT_MS,
   COVER_LETTER_ENDPOINT,
   COVER_LETTER_LOCALES_ENDPOINT,
+  COVER_LETTER_PDF_ENDPOINT,
   LOG_APPLICATION_ENDPOINT,
   PARSER_ENDPOINT,
 } from '../config/constants';
 import { VACANCY_TEXT_FIELDS, type Vacancy, type VacancyTextField } from '../models/Vacancy';
-import type { LogApplicationMessage, ResolveMissingFieldsMessage } from '../models/messages';
+import type {
+  LogApplicationMessage,
+  ResolveMissingFieldsMessage,
+  SaveCoverLetterPdfMessage,
+} from '../models/messages';
 
 /** A failure the panel can show verbatim: every message here is user-facing. */
 export class BackendError extends Error {
@@ -184,6 +189,35 @@ export async function requestApplicationLog(
     duplicate: answer.duplicate,
     row: typeof answer.row === 'number' ? answer.row : null,
   };
+}
+
+/**
+ * POST the rendered PDF to `/cover-letter/pdf`, which saves it into the
+ * backend's letters folder and answers with the path it chose.
+ *
+ * @throws {BackendError} if the backend is unreachable, answers with an error
+ * status, or does not say where the file went.
+ */
+export async function requestCoverLetterPdfSave(
+  request: Omit<SaveCoverLetterPdfMessage, 'type'>,
+): Promise<{ path: string; fileName: string }> {
+  const response = await postJson(COVER_LETTER_PDF_ENDPOINT, {
+    role: request.role,
+    pdfBase64: request.pdfBase64,
+  });
+
+  if (!response.ok) {
+    throw new BackendError(await describeFailure(response));
+  }
+
+  const body: unknown = await readJson(response);
+  const answer = body as { path?: unknown; fileName?: unknown };
+
+  if (!isNonEmptyString(answer?.path) || !isNonEmptyString(answer?.fileName)) {
+    throw new BackendError('The backend did not say where the cover-letter PDF was saved.');
+  }
+
+  return { path: answer.path, fileName: answer.fileName };
 }
 
 function isTextField(field: string): field is VacancyTextField {
